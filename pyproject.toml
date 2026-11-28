@@ -313,6 +313,8 @@ select = ["E", "F", "I", "W"]
 "src/openjarvis/agents/research_loop.py" = ["E501"]
 # NxxR JARVIS: persona/research prompts and the embedded browser bridge script.
 "src/openjarvis/nxxr/persona.py" = ["E501"]
+"src/openjarvis/nxxr/companion.py" = ["E501"]
+"tests/nxxr/test_companion.py" = ["E501"]
 "src/openjarvis/nxxr/services.py" = ["E501"]
 "src/openjarvis/nxxr/sites.py" = ["E501"]
 

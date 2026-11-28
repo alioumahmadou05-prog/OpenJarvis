@@ -14,11 +14,17 @@
   #hint { position: fixed; left: 0; right: 0; bottom: 18px; text-align: center; color: var(--dim); transition: opacity .8s; padding: 0 16px; }
   #hint.off { opacity: 0; }
   #hint kbd { font: inherit; color: #c6cde4; }
+  #ask { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); width: min(560px, calc(100vw - 32px)); background: transparent; border: 0; border-bottom: 1px solid #2a3150; color: #e8edff; font: 16px/1.4 "Inter", system-ui, sans-serif; padding: 8px 2px; text-align: center; outline: none; opacity: 0; pointer-events: none; transition: opacity .25s; }
+  #ask.on { opacity: 1; pointer-events: auto; }
+  #sub { position: fixed; left: 0; right: 0; top: 18px; text-align: center; color: #aeb7d6; font-size: 14px; padding: 0 16px; transition: opacity .6s; }
+  #sub.off { opacity: 0; }
 </style>
 </head>
 <body>
 <nour-sprite id="nour" state="idle" tabindex="0" aria-label="Nour. Click to talk."></nour-sprite>
-<div id="hint" aria-live="polite">Click Nour to talk · keys <kbd>1</kbd>–<kbd>0</kbd> and <kbd>E</kbd> change the animation · <kbd>H</kbd> shows this again</div>
+<div id="sub" class="off" aria-live="polite"></div>
+<input id="ask" type="text" autocomplete="off" aria-label="Ask Nour" placeholder="Ask Nour…">
+<div id="hint" aria-live="polite">Click Nour to talk · <kbd>Enter</kbd> to type · keys <kbd>1</kbd>–<kbd>0</kbd> and <kbd>E</kbd> change the animation · <kbd>H</kbd> shows this again</div>
 <script type="module">
 /*__VOICE__*/
 /*__SPRITE__*/
@@ -32,17 +38,68 @@ const LINES = [
   "Hey, it's Nour. I'm ready when you are.", "Okay, that was actually a smart question. I'm impressed. A little.",
   "Salut, c'est Nour. Je suis prêt quand tu veux.", "Franchement, bonne question. Je suis presque impressionné.",
 ];
-let talking = false;
-const talk = async () => { if (talking) { voice.stop(); return; } talking = true; await nour.say(LINES[Math.floor(Math.random() * LINES.length)], voice); talking = false; };
-nour.addEventListener("click", talk);
+const hint = document.getElementById("hint"), sub = document.getElementById("sub"), askBox = document.getElementById("ask");
+let hintT = setTimeout(() => hint.classList.add("off"), 6000), subT = 0;
+const flash = (text, ms = 3500) => { sub.textContent = text; sub.classList.remove("off"); clearTimeout(subT); subT = setTimeout(() => sub.classList.add("off"), ms); };
+
+// ---------------- link to Nour's Python server (OpenJarvis) ----------------
+const qs = new URLSearchParams(location.search);
+const SERVER = (qs.get("server") || "http://127.0.0.1:8000").replace(/\/$/, ""), KEY = qs.get("key") || "";
+let ws = null, connected = false, talking = false, retry = 1500;
+const b64url = t => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const send = m => { if (connected && ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+async function speak(text) { talking = true; await nour.say(text, voice); talking = false; send({ type: "state", state: nour.state }); }
+function connect() {
+  if (qs.has("offline")) return;
+  try { ws = new WebSocket(SERVER.replace(/^http/, "ws") + "/v1/nxxr/companion/ws", KEY ? ["openjarvis.auth.v1", "openjarvis.key.b64url." + b64url(KEY)] : undefined); }
+  catch { return setTimeout(connect, retry); }
+  ws.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.type === "hello") { connected = true; retry = 1500; flash("Connected to Nour's Python server"); send({ type: "state", state: nour.state }); }
+    else if (m.type === "state" && !talking) { nour.wake(); nour.state = m.state; }
+    else if (m.type === "say") speak(m.text);
+    else if (m.type === "heard") flash("“" + m.text + "”", 6000);
+  };
+  ws.onclose = () => { if (connected) flash("Python server disconnected. Reconnecting…"); connected = false; setTimeout(connect, retry); retry = Math.min(retry * 1.6, 15000); };
+  ws.onerror = () => {};
+}
+connect();
+nour.addEventListener("statechange", e => send({ type: "state", state: e.detail.state }));
+
+// ask: through Python when connected, otherwise Nour just answers with a line of its own
+function ask(text) {
+  text = text.trim(); if (!text) return;
+  nour.wake();
+  if (connected) send({ type: "ask", text, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  else { flash("Not connected to the Python server. Start it with: jarvis serve"); speak(LINES[Math.floor(Math.random() * LINES.length)]); }
+}
+// voice: click Nour → it listens (browser speech recognition) → Python thinks → Nour answers out loud
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+function listen() {
+  if (talking) { voice.stop(); return; }
+  if (!SR || !connected) { ask(connected ? "Say hi in one short sentence." : "hi"); return; }
+  if (rec) { rec.stop(); return; }
+  rec = new SR(); rec.lang = navigator.language || "en-US"; rec.interimResults = false; rec.maxAlternatives = 1;
+  nour.wake(); nour.state = "listening"; send({ type: "state", state: "listening" });
+  rec.onresult = e => { const t = e.results[0][0].transcript; rec = null; ask(t); };
+  rec.onerror = rec.onend = () => { if (rec) { rec = null; if (nour.state === "listening") nour.state = "idle"; } };
+  try { rec.start(); } catch { rec = null; nour.state = "idle"; }
+}
+nour.addEventListener("click", listen);
+askBox.addEventListener("keydown", e => {
+  if (e.key === "Enter") { ask(askBox.value); askBox.value = ""; askBox.classList.remove("on"); askBox.blur(); e.stopPropagation(); }
+  if (e.key === "Escape") { askBox.classList.remove("on"); askBox.blur(); }
+});
 
 const KEYS = { "1": "idle", "2": "listening", "3": "thinking", "4": "speaking", "5": "walking", "6": "running", "7": "dancing", "8": "sleeping", "9": "waving", "0": "celebrating", e: "error" };
-const hint = document.getElementById("hint"); let hintT = setTimeout(() => hint.classList.add("off"), 6000);
 document.addEventListener("keydown", e => {
+  if (document.activeElement === askBox) return;
   const k = e.key.toLowerCase();
   if (k === "h") { hint.classList.remove("off"); clearTimeout(hintT); hintT = setTimeout(() => hint.classList.add("off"), 6000); return; }
-  if (k === " " || k === "enter") { e.preventDefault(); talk(); return; }
-  if (KEYS[k]) { if (KEYS[k] === "speaking") { talk(); return; } nour.wake(); nour.state = KEYS[k]; }
+  if (k === "enter" || k === "/") { e.preventDefault(); askBox.classList.add("on"); askBox.focus(); return; }
+  if (k === " ") { e.preventDefault(); listen(); return; }
+  if (KEYS[k]) { if (KEYS[k] === "speaking") { speak(LINES[Math.floor(Math.random() * LINES.length)]); return; } nour.wake(); nour.state = KEYS[k]; }
 });
 
 // a little life on its own: now and then, an idle Nour waves, dances or takes a few steps

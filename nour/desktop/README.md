@@ -105,6 +105,20 @@ node scripts/build-preview.mjs
 
 The last command writes the standalone `preview/Nour Nx.html`: one transparent monkey, with no grids or boxes. Add `?transparent` for a floating window.
 
+### Link to Nour's Python server
+
+The monkey page connects to the OpenJarvis server (`jarvis serve`, default `http://127.0.0.1:8000`) over a WebSocket at `/v1/nxxr/companion/ws`. The Python side lives in `src/openjarvis/nxxr/companion.py` and is tested in `tests/nxxr/test_companion.py`.
+
+- **Python → monkey.** `POST /v1/nxxr/companion/state {"state": "dancing"}` and `POST /v1/nxxr/companion/say {"text": "..."}` (the page speaks it with lip-sync). From a script:
+
+  ```python
+  from openjarvis.nxxr.companion_client import Nour
+
+  Nour().state("waving", say="Hey!")
+  ```
+- **Monkey → Python.** Click the monkey and it listens, using the browser's speech recognition. Or press Enter and type. The question goes to Python: the monkey shows `thinking`, the server answers with its engine (Ollama, Claude, ...), using Nour's persona and memories, and the monkey speaks the reply. `POST /v1/nxxr/companion/ask` does the same from Python and returns the text.
+- **Page options.** `?server=http://host:port` points at another server, `?key=...` passes an API key if the server has one, and `?offline` disables the link. Without a server, the monkey still works on its own.
+
 ### Build and preview
 
 ```bash

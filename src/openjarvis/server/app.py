@@ -498,6 +498,12 @@ def create_app(
             app.include_router(_nx_router)
             app.state.nxxr_store = _nx_store
 
+            # Live link to the animated Nx monkey (WebSocket + HTTP control).
+            from openjarvis.nxxr.companion import CompanionHub, create_companion_router
+
+            app.state.companion = CompanionHub()
+            app.include_router(create_companion_router(app.state.companion, _nx_store))
+
             @app.on_event("startup")
             async def _start_nxxr_scheduler() -> None:
                 _nx_scheduler.start()
