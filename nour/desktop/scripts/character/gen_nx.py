@@ -63,7 +63,7 @@ CLIP = '''<g class="x prop clip"><rect x="400" y="860" width="96" height="124" r
 WATCH = '''<g class="x prop watch"><rect x="436" y="884" width="38" height="16" rx="4" fill="#14161f"/><circle cx="455" cy="892" r="14" fill="#fbfbfb" stroke="#0b0806" stroke-width="5"/><path class="hand" d="M455 892 v-9" stroke="#0b0806" stroke-width="3" stroke-linecap="round"/></g>'''
 # props held in front with both hands (rig coords)
 BOOK = '''<g class="x prop book"><path d="M512 838 q50 -14 99 6 v116 q-49 -20 -99 -6 z" fill="#1e3a8a" stroke="#0b0806" stroke-width="5"/><path d="M710 838 q-50 -14 -99 6 v116 q49 -20 99 -6 z" fill="#1e3a8a" stroke="#0b0806" stroke-width="5"/>
-  <path class="page" d="M611 846 q-40 -12 -86 0 v104 q46 -12 86 0 z" fill="#fbfbfb" stroke="#0b0806" stroke-width="3"/><text x="660" y="912" class="bookt">Nx</text></g>'''
+  <path class="page" d="M611 846 q-40 -12 -86 0 v104 q46 -12 86 0 z" fill="#fbfbfb" stroke="#0b0806" stroke-width="3"/><text x="660" y="912" class="bookt">NxxR</text></g>'''
 LAPTOP = '''<g class="x prop laptop"><path d="M520 820 h182 l10 112 h-202 z" fill="#1b2340" stroke="#3c4a78" stroke-width="5"/><circle class="logo" cx="611" cy="872" r="10" fill="var(--accent)"/><path d="M492 932 h238 l16 22 h-270 z" fill="#2b3557" stroke="#3c4a78" stroke-width="5"/>
   <g class="typing"><circle class="kL" cx="566" cy="934" r="16" fill="var(--face)" stroke="#0b0806" stroke-width="5"/><circle class="kR" cx="656" cy="934" r="16" fill="var(--face)" stroke="#0b0806" stroke-width="5"/></g></g>'''
 CLOTH = '''<g class="x prop cloth"><rect x="586" y="870" width="52" height="40" rx="8" fill="#8fd3ff" stroke="#0b0806" stroke-width="4"/></g>'''
@@ -82,6 +82,11 @@ EFFECTS = '''
 <g class="x fx burst"><path d="M611 300 v-50 M700 330 l34 -34 M522 330 l-34 -34 M760 420 h46 M462 420 h-46"/></g>
 <g class="x fx dust"><circle cx="500" cy="1070" r="22"/><circle cx="460" cy="1060" r="14"/><circle cx="722" cy="1070" r="22"/><circle cx="762" cy="1060" r="14"/></g>
 '''
+
+# T-shirt lettering (the traced shirt has its original letters erased); same height as the old "Nx"
+SHIRT_TEXT = "NxxR"
+SHIRT = (f'<text class="shirt" x="614.5" y="844" text-anchor="middle" textLength="205" lengthAdjust="spacingAndGlyphs" '
+         f'font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-weight="700" font-size="89" fill="#fbfbfb">{SHIRT_TEXT}</text>')
 
 def arm(cls, base, prop=""):
     rect, o = box(base); origins[cls] = o
@@ -105,7 +110,7 @@ SVG = f'''
     {grp("legR", "legR", art(P["legR"]))}
     {arm_markup("L", "armL", traced=art(P["armL"]))}
     {arm_markup("R", "armR", traced=art(P["armR"]))}
-    {grp("torso", "torso", art(P["torso"]))}
+    {grp("torso", "torso", art(P["torso"]) + SHIRT)}
     <path class="teL" d="M492 792 L 490 860 L 496 926"/><path class="teR" d="M728 792 L 738 860 L 733 930"/>
     {grp("head", "head", head_inner, (300, 240, 922, 702))}
     {BOOK}{LAPTOP}{CLOTH}
