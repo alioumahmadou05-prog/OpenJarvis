@@ -1,7 +1,7 @@
 """Vector arms with elbows for the Nx monkey, plus pose keyframes solved with 2-link IK."""
 import math
 
-W = 66                       # arm thickness (brown)
+W = 72                       # arm thickness (brown)
 INK, WHITE = 7, 7            # outline widths (each side)
 ARMS = {  # shoulder, elbow, hand centre (rest pose, full-image coords)
     "L": {"S": (458, 800), "E": (455, 860), "H": (455, 922), "out": -1},
@@ -13,7 +13,7 @@ def _hand(H, side):
     # mitten hand with two finger creases, light wrist tuft
     s = -1 if side == "L" else 1
     return (f'<path class="cuff" d="M{x-30} {y-28} l8 10 8 -10 7 10 7 -10 7 10 7 -10 7 10 8 -10 l-2 14 h-56 z"/>'
-            f'<ellipse class="hand" cx="{x}" cy="{y}" rx="33" ry="30"/>'
+            f'<ellipse class="hand" cx="{x}" cy="{y}" rx="35" ry="32"/>'
             f'<path class="crease" d="M{x-8} {y+8} v14 M{x+8} {y+8} v14 M{x + s*22} {y-6} q{s*6} 10 {-s*2} 18"/>')
 
 def arm_markup(side, cls, props="", sleeve=False, traced=None):

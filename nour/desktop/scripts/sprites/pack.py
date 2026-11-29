@@ -1,38 +1,66 @@
-"""Pack rendered frames into WebP sprite sheets + atlas.json (one sheet per sequence)."""
-import json, os, sys, math
+"""Pack rendered clips into WebP sprite sheets + atlas.json (v2).
+
+Per state: <state>.webp (its loop) and <state>-tx.webp (its in-clip and out-clips stacked).
+All frames are cropped to one shared box so every frame keeps the same size and position.
+"""
+import json, os, sys, math, shutil
 from PIL import Image
 src, dst = sys.argv[1], sys.argv[2]
-os.makedirs(dst, exist_ok=True)
 meta = json.load(open(os.path.join(src, "meta.json")))
 FW, FH = meta["frame"]["w"], meta["frame"]["h"]
-# crop every frame to the union of visible pixels (keeps all frames aligned, drops empty margins)
 x0, y0, x1, y1 = FW, FH, 0, 0
-for name, s in meta["sequences"].items():
-    for i in range(s["frames"]):
-        bb = Image.open(os.path.join(src, name, f"{i:03d}.png")).getchannel("A").point(lambda a: 255 if a > 8 else 0).getbbox()
+for c in meta["clips"]:
+    for i in range(c["frames"]):
+        bb = Image.open(os.path.join(src, c["id"], f"{i:03d}.png")).getchannel("A").point(lambda a: 255 if a > 8 else 0).getbbox()
         if bb: x0, y0, x1, y1 = min(x0, bb[0]), min(y0, bb[1]), max(x1, bb[2]), max(y1, bb[3])
 x0, y0 = max(0, x0 - 2), max(0, y0 - 2); x1, y1 = min(FW, x1 + 2), min(FH, y1 + 2)
 fw, fh = x1 - x0, y1 - y0
-atlas = {"version": 1, "frame": {"w": fw, "h": fh}, "sequences": {}, "mouth": None}
+shutil.rmtree(dst, ignore_errors=True); os.makedirs(dst)
+atlas = {"version": 2, "frame": {"w": fw, "h": fh}, "states": meta["states"], "clips": {}, "mouth": None}
+# chunked sheets: at most CHUNK frames per image, so decoding / GPU upload of any one sheet is small
+CHUNK = 16
+cells_of = {}                     # clip id -> [[sheet, cell], ...]
+sheets = []                       # (name, [(clip id, frame)])
+groups = {}
+for c in meta["clips"]:
+    groups.setdefault(c["state"] + ("" if c["kind"] == "loop" else "-tx"), []).append(c)
+# frames that ARE the neutral pose (end of every out-clip, start/end of one-shots) share idle's first
+# frame, so hand-overs are pixel-identical even with lossy compression
+import numpy as np
+def raw(cid, i): return np.asarray(Image.open(os.path.join(src, cid, f"{i:03d}.png")).convert("RGBA"), dtype=np.int16)
+NEUTRAL = raw("idle.loop", 0); alias = {}
+for c in meta["clips"]:
+    if c["id"] == "idle.loop": continue
+    for i in ([0, c["frames"] - 1] if c["kind"] != "in" else []):
+        if float(np.abs(raw(c["id"], i) - NEUTRAL).mean()) < 0.15: alias[(c["id"], i)] = True
+for base, clips in groups.items():
+    flat = [(c["id"], i) for c in clips for i in range(c["frames"]) if (c["id"], i) not in alias]
+    for k in range(0, len(flat), CHUNK):
+        name = f"{base}-{k // CHUNK}.webp"; part = flat[k:k + CHUNK]; sheets.append((name, part))
+        for cell, (cid, i) in enumerate(part): cells_of.setdefault(cid, []).append([name, cell])
 total = 0
-for name, s in meta["sequences"].items():
-    n = s["frames"]; cols = min(8, n); rows = math.ceil(n / cols)
-    sheet = Image.new("RGBA", (cols * fw, rows * fh), (0, 0, 0, 0))
-    for i in range(n):
-        im = Image.open(os.path.join(src, name, f"{i:03d}.png")).convert("RGBA").crop((x0, y0, x1, y1))
-        sheet.paste(im, ((i % cols) * fw, (i // cols) * fh))
-    out = os.path.join(dst, f"{name}.webp")
-    sheet.save(out, "WEBP", quality=86, method=6, alpha_quality=92)
-    total += os.path.getsize(out)
-    entry = {k: v for k, v in s.items() if k not in ("mouth", "mouthAnchors")} | {"sheet": f"{name}.webp", "cols": cols}
-    if s.get("mouthAnchors"): entry["mouthAnchors"] = [[round(a[0] - x0, 1), round(a[1] - y0, 1), a[2]] for a in s["mouthAnchors"]]
-    atlas["sequences"][name] = entry
+COLS = 4
+for name, part in sheets:
+    rows = math.ceil(len(part) / COLS)
+    img = Image.new("RGBA", (COLS * fw, rows * fh), (0, 0, 0, 0))
+    for cell, (cid, i) in enumerate(part):
+        im = Image.open(os.path.join(src, cid, f"{i:03d}.png")).convert("RGBA").crop((x0, y0, x1, y1))
+        img.paste(im, ((cell % COLS) * fw, (cell // COLS) * fh))
+    out = os.path.join(dst, name); img.save(out, "WEBP", quality=84, method=6, alpha_quality=100); total += os.path.getsize(out)
+for (cid, i) in sorted(alias, key=lambda k: (k[0], k[1])):
+    cells_of.setdefault(cid, [])
+for c in meta["clips"]:
+    own = iter(cells_of.get(c["id"], []))
+    cells = [cells_of["idle.loop"][0] if (c["id"], i) in alias else next(own) for i in range(c["frames"])]
+    e = {"state": c["state"], "kind": c["kind"], "frames": c["frames"], "fps": c["fps"], "cols": COLS, "cells": cells}
+    if c["kind"] == "out": e["exit"] = c["exit"]
+    if c.get("mouthAnchors"): e["mouthAnchors"] = [[round(a[0] - x0, 1), round(a[1] - y0, 1), a[2]] for a in c["mouthAnchors"]]
+    atlas["clips"][c["id"]] = e
 m = meta["mouth"]; mw, mh = m["w"], m["h"]
 ms = Image.new("RGBA", (mw * len(m["order"]), mh), (0, 0, 0, 0))
 for i, k in enumerate(m["order"]):
-    im = Image.open(os.path.join(src, "_mouth", f"{k}.png")).convert("RGBA").resize((mw, mh), Image.LANCZOS)
-    ms.paste(im, (i * mw, 0))
+    ms.paste(Image.open(os.path.join(src, "_mouth", f"{k}.png")).convert("RGBA").resize((mw, mh), Image.LANCZOS), (i * mw, 0))
 ms.save(os.path.join(dst, "mouth.webp"), "WEBP", quality=95, method=6, alpha_quality=100)
-atlas["mouth"] = {"sheet": "mouth.webp", "w": mw, "h": mh, "cx": m["cx"], "cy": m["cy"], "visemes": m["order"]}
+atlas["mouth"] = {"sheet": "mouth.webp", "w": mw, "h": mh, "scale": m["scale"], "cx": m["cx"], "cy": m["cy"], "visemes": m["order"]}
 json.dump(atlas, open(os.path.join(dst, "atlas.json"), "w"))
-print(f"\npacked {len(atlas['sequences'])} sheets, {total/1024:.0f} KB")
+print(f"{len(alias)} neutral frames shared · packed {len(sheets)} sheets (≤{CHUNK} frames each), {total / 1048576:.1f} MB, frame {fw}x{fh}")

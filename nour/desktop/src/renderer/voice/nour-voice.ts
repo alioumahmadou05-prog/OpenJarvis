@@ -23,7 +23,15 @@ const NV_FEMALE = /female|serena|kate|stephanie|martha|libby|sonia|maisie|hazel|
 const NV_AVOID = /daniel|arthur|fred|ralph|bruce|junior|albert|grandpa|bad news|bahh|bells|boing|bubbles|cellos|whisper|zarvox|trinoids|organ|wobble|jester|superstar|good news|deranged|hysterical|pipe/i;
 
 export type NourLang = "en" | "fr";
-export interface SpeakHooks { onStart?: () => void; onWord?: () => void; onEnd?: () => void }
+export interface WordInfo { word: string; charIndex: number; phrase: string }
+export interface SpeakHooks {
+  onStart?: () => void;
+  /** a phrase starts being spoken; estMs = expected duration (learned from this voice) */
+  onPhrase?: (phrase: string, estMs: number) => void;
+  /** a word starts being spoken (from the speech engine's own boundary events) */
+  onWord?: (w?: WordInfo) => void;
+  onEnd?: () => void;
+}
 
 function nvRank(vs: SpeechSynthesisVoice[], rank: RegExp[], langRe: RegExp | null): SpeechSynthesisVoice[] {
   const out: SpeechSynthesisVoice[] = [];
@@ -62,6 +70,8 @@ export class NourVoice {
   pitch = 1;      // medium (clamped 0.85-1.15: never deep, never squeaky)
   rate = 1.02;    // relaxed but confident
   preferred = ""; // a voice name chosen by the user, or "" for automatic
+  /** learned speaking speed of the current voice (ms per character), used to time mouth shapes */
+  msPerChar = 62;
   private token = 0;
 
   get supported() { return typeof window !== "undefined" && "speechSynthesis" in window; }
@@ -102,8 +112,18 @@ export class NourVoice {
         u.lang = set.multi || !v ? (lang === "fr" ? "fr-FR" : "en-US") : v.lang;
         u.pitch = Math.max(0.85, Math.min(1.15, this.pitch));
         u.rate = this.rate;
-        u.onboundary = () => hooks.onWord?.();
-        let settled = false; const end = () => { if (!settled) { settled = true; res(); } };
+        let began = 0;
+        u.onstart = () => { began = performance.now(); hooks.onPhrase?.(part, part.length * this.msPerChar / Math.max(0.5, u.rate)); };
+        u.onboundary = (e: SpeechSynthesisEvent) => {
+          if (e && e.name && e.name !== "word") return;
+          const ci = e?.charIndex ?? 0, len = e?.charLength || (part.slice(ci).match(/^[\p{L}\p{N}'’-]+/u)?.[0].length ?? 0);
+          hooks.onWord?.({ word: part.substr(ci, len), charIndex: ci, phrase: part });
+        };
+        let settled = false; const end = () => {
+          if (settled) return; settled = true;
+          if (began) { const per = (performance.now() - began) / Math.max(4, part.length); if (per > 25 && per < 160) this.msPerChar = this.msPerChar * 0.7 + per * 0.3; }
+          res();
+        };
         u.onend = u.onerror = end;
         speechSynthesis.speak(u);
         setTimeout(end, 2500 + part.length * 120); // never hang if the browser drops an utterance

@@ -3,8 +3,9 @@
 The monkey page connects to ``/v1/nxxr/companion/ws``. Python (the server itself, or any
 script through the HTTP endpoints / :mod:`openjarvis.nxxr.companion_client`) can then:
 
-- set the animation state  (``idle``, ``listening``, ``thinking``, ``speaking``, ``walking``,
-  ``running``, ``dancing``, ``sleeping``, ``waving``, ``celebrating``, ``error``)
+- set the animation state (any of :data:`STATES`: idle, listening, thinking, speaking, working,
+  walking, running, dancing, waving, sleeping, waking, celebrating, confused, sad, angry, error,
+  success, translating, waiting, greeting)
 - make Nour say something out loud (the page speaks it with Nour's voice and lip-syncs)
 - ask Nour a question: the server thinks with its engine (Ollama, Claude, ...) and the
   monkey speaks the answer
@@ -27,17 +28,9 @@ from openjarvis.nxxr import persona
 logger = logging.getLogger(__name__)
 
 STATES = (
-    "idle",
-    "listening",
-    "thinking",
-    "speaking",
-    "walking",
-    "running",
-    "dancing",
-    "sleeping",
-    "waving",
-    "celebrating",
-    "error",
+    "idle", "listening", "thinking", "speaking", "working", "walking", "running", "dancing",
+    "waving", "sleeping", "waking", "celebrating", "confused", "sad", "angry", "error",
+    "success", "translating", "waiting", "greeting",
 )
 HISTORY_TURNS = 8  # conversation turns kept for context (cheap on small models)
 MAX_REPLY_TOKENS = 400  # spoken replies stay short

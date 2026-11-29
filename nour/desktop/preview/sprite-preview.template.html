@@ -9,7 +9,11 @@
   html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
   html.transparent, html.transparent body { background: transparent; }
   body { display: grid; place-items: center; font: 13px/1.4 "Inter", system-ui, -apple-system, sans-serif; }
-  nour-sprite { width: min(62vh, 78vw); cursor: pointer; -webkit-user-select: none; user-select: none; }
+  nour-sprite { width: min(64vh, 80vw); cursor: pointer; -webkit-user-select: none; user-select: none; position: relative; z-index: 1; }
+  #glow { position: fixed; left: 50%; top: 50%; width: min(70vh, 90vw); aspect-ratio: 1; transform: translate(-50%, -46%); border-radius: 50%;
+    background: radial-gradient(circle, rgba(70,170,255,.16) 0%, rgba(70,170,255,.05) 45%, transparent 70%); opacity: .35; transition: opacity .6s ease; pointer-events: none; }
+  #glow.on { opacity: 1; }
+  html.transparent #glow { display: none; }
   nour-sprite:focus-visible { outline: none; }
   #hint { position: fixed; left: 0; right: 0; bottom: 18px; text-align: center; color: var(--dim); transition: opacity .8s; padding: 0 16px; }
   #hint.off { opacity: 0; }
@@ -21,17 +25,19 @@
 </style>
 </head>
 <body>
+<div id="glow" aria-hidden="true"></div>
 <nour-sprite id="nour" state="idle" tabindex="0" aria-label="Nour. Click to talk."></nour-sprite>
 <div id="sub" class="off" aria-live="polite"></div>
 <input id="ask" type="text" autocomplete="off" aria-label="Ask Nour" placeholder="Ask Nour…">
-<div id="hint" aria-live="polite">Click Nour to talk · <kbd>Enter</kbd> to type · keys <kbd>1</kbd>–<kbd>0</kbd> and <kbd>E</kbd> change the animation · <kbd>H</kbd> shows this again</div>
+<div id="hint" aria-live="polite">Click Nour to talk · <kbd>Enter</kbd> to type · <kbd>1</kbd>–<kbd>0</kbd>, <kbd>G</kbd> <kbd>C</kbd> <kbd>K</kbd> <kbd>Q</kbd> <kbd>S</kbd> <kbd>A</kbd> <kbd>E</kbd> <kbd>T</kbd> <kbd>W</kbd> animations · <kbd>H</kbd> help</div>
 <script type="module">
 /*__VOICE__*/
 /*__SPRITE__*/
 const ATLAS = /*__ATLAS__*/null;
-const URLS = /*__URLS__*/null;
+const URLS = /*__URLS__*/"sprites/";
 if (new URLSearchParams(location.search).has("transparent")) document.documentElement.classList.add("transparent");
 const nour = document.getElementById("nour"), voice = new NourVoice();
+window.NourVoice = NourVoice; window.nourVoice = voice;   // diagnostics
 await nour.load(ATLAS, URLS);
 
 const LINES = [
@@ -92,7 +98,10 @@ askBox.addEventListener("keydown", e => {
   if (e.key === "Escape") { askBox.classList.remove("on"); askBox.blur(); }
 });
 
-const KEYS = { "1": "idle", "2": "listening", "3": "thinking", "4": "speaking", "5": "walking", "6": "running", "7": "dancing", "8": "sleeping", "9": "waving", "0": "celebrating", e: "error" };
+const KEYS = { "1": "idle", "2": "listening", "3": "thinking", "4": "speaking", "5": "working", "6": "walking", "7": "running", "8": "dancing", "9": "waving", "0": "sleeping",
+  g: "greeting", c: "celebrating", k: "success", q: "confused", s: "sad", a: "angry", e: "error", t: "translating", w: "waiting" };
+const glow = document.getElementById("glow");
+nour.addEventListener("statechange", e => glow.classList.toggle("on", /^(listening|speaking|translating)/.test(e.detail.state)));
 document.addEventListener("keydown", e => {
   if (document.activeElement === askBox) return;
   const k = e.key.toLowerCase();
@@ -103,7 +112,7 @@ document.addEventListener("keydown", e => {
 });
 
 // a little life on its own: now and then, an idle Nour waves, dances or takes a few steps
-const FUN = [["waving", 0], ["dancing", 4800], ["walking", 3200], ["celebrating", 0]];
+const FUN = [["greeting", 0], ["dancing", 4800], ["walking", 3200], ["waiting", 4000], ["waving", 2500]];
 (function life() {
   setTimeout(() => {
     if (nour.state === "idle" && !talking) {

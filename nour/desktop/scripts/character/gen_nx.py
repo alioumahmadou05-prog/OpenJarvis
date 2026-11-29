@@ -87,11 +87,13 @@ def arm(cls, base, prop=""):
     rect, o = box(base); origins[cls] = o
     return f'<g class="{cls}">{rect}<use href="#art-{base}"/>{prop}</g>'
 
-head_inner = art(P["head"]) + EYES + f'<g class="glasses">{art(T["glasses"])}</g>' + FACE
+GLINT = '<g class="glint" clip-path="url(#lens)"><rect class="gl" x="420" y="480" width="34" height="190" fill="#ffffff" transform="skewX(-22)"/></g>'
+head_inner = art(P["head"]) + EYES + f'<g class="glasses">{art(T["glasses"])}{GLINT}</g>' + FACE
 SVG = f'''
 <svg viewBox="250 210 760 920" role="img" aria-label="Nour, the Nx monkey">
   <defs>
     <radialGradient id="aura" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="var(--accent)" stop-opacity=".22"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></radialGradient>
+    <clipPath id="lens"><circle cx="541" cy="567" r="50"/><circle cx="683" cy="567" r="50"/></clipPath>
     <clipPath id="floor"><rect x="0" y="0" width="1254" height="1082"/></clipPath>
   </defs>
   <ellipse class="aura" cx="611" cy="700" rx="380" ry="420" fill="url(#aura)"/>
@@ -134,6 +136,7 @@ svg {{ width: 100%; height: 100%; display: block; overflow: visible; }}
 * {{ transform-box: fill-box; }}
 .t {{ transform-box: view-box; transform-origin: 0 0; }}
 .bb {{ fill: none; stroke: none; }}
+.glint {{ opacity: 0; }} .glint .gl {{ opacity: .28; }}
 .shadow {{ fill: #000; opacity: .45; }}
 .aura {{ opacity: .8; }}
 .ln {{ fill: none; stroke: #0b0806; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }}

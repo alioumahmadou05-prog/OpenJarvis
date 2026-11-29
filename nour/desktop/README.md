@@ -29,35 +29,9 @@ Nour is a voice-first personal assistant for macOS, starting with an Intel MacBo
 
 Nour's cat is therefore an **original design** in the same spirit: a friendly cartoon cat that lives on the desktop. Its look is a brown (or white, or black) cat with forehead tabby stripes and glowing blue eyes. It wears a black T-shirt with a white **"Nx"** outlined in light and tinted futuristic shades that the eyes show through, so expressions stay readable. The shades slide up onto its head when it is happy or asleep, and sit crooked on an error. The colour of the "Nx" and of the glow behind the cat changes with each state.
 
-## Phase 1: the cat
+## Phase 1: Nour's character
 
-`src/renderer/cat/nour-cat.ts` is a dependency-free Web Component (`<nour-cat>`): a single vector SVG with CSS animations. It stays sharp at any size and is light on an Intel CPU, and it works in plain HTML, React and the Electron floating window.
-
-| State | Animation |
-|---|---|
-| `sleeping` | Closed eyes, slow deep breathing, drooping head, floating "z Z" |
-| `idle` | Breathing, swaying tail, random natural blinks (sometimes double), ear twitch, eyes follow the mouse |
-| `listening` | Ears perk up, eyes widen, head tilts, sound waves, pulsing glow |
-| `thinking` | Eyes look up, one brow raised, thought bubble with bouncing dots, violet Nx |
-| `speaking` | Mouth moves; driven by the real voice level via `cat.level = 0..1`, with a gentle nod |
-| `working` | Laptop, typing paws, focused brows, eyes down, spinning gear, amber Nx |
-| `success` | Happy ^ ^ eyes, big smile, hop with squash and stretch, sparkles, green Nx |
-| `error` | Worried brows, ears flattened, sweat drop, head shake, tail down, red Nx |
-| `translating` | "A ⇄ 文" speech bubbles, ears forward, head turning between speakers |
-
-```ts
-import { NourCat } from "./cat/nour-cat";
-const cat = document.querySelector("nour-cat") as NourCat;
-cat.state = "listening";
-cat.level = 0.7;     // live loudness while speaking
-cat.fur = "black";   // or "white"
-```
-
-It respects `prefers-reduced-motion`.
-
-### Nour's monkey (the user's own design)
-
-The user then chose their own design: a brown cartoon monkey standing upright, with round black shades and a black T-shirt with a white **"Nx"**. `src/renderer/cat/nour-monkey.ts` (`<nour-monkey>`) redraws it in vector form and uses the same state engine, effects and API as the cat. Its extras: it waves on success, scratches its head on error, and raises a hand while thinking. Its ears grow while listening, and the shades lift onto its head when it is happy or asleep (they are slightly see-through, so the eyes still show). The preview is in `preview/Nour Monkey.html`.
+Earlier drafts (an original cat, and a redrawn "baby" monkey) were replaced by the user's own design and have been removed from the project.
 
 ### Nour Nx: the official character (the user's exact design)
 
@@ -69,41 +43,52 @@ The user then chose their own design: a brown cartoon monkey standing upright, w
 - **Regenerating:** `scripts/character/` holds the tracer (`parts.py`, `trace2.py`) and the generator (`gen_nx.py`). The reference image itself is not committed.
 - **Preview:** `preview/Nour Nx.html`.
 
-### Sprite-sheet animation (frame by frame)
+### Animation system (v2): frame-by-frame sprites with designed transitions
 
-Nour's monkey is played from **pre-rendered sprite sheets**, not live CSS transforms.
+Nour is **one animated monkey on a transparent canvas**. There are no galleries, thumbnails or preview grids: the sprite sheets are internal assets that load on demand. The old cat, the "baby" monkey and their gallery pages have been removed.
 
-- **Frames.** `scripts/sprites/poses.js` defines every frame of 11 sequences, using ease in and out, overlapping action (the head and tail lag the body), squash and stretch on contacts, anticipation before jumps, and secondary motion on effects. `scripts/sprites/render.cjs` poses the rig (`<nour-nx>`, traced 1:1 from the user's picture) for each frame and captures it as a transparent PNG. It also renders 5 mouth visemes and records the mouth position and angle for every `speaking` frame.
-- **Sheets.** `scripts/sprites/pack.py` crops all frames to a shared box and packs one WebP sheet per sequence, plus `atlas.json`, into `assets/sprites/nx/` (320 frames, 348×423 px, about 6 MB).
+**Frames.** `scripts/sprites/poses.js` defines **20 states**, each with its own movement and expression:
 
-| Sequence | Frames | fps | Notes |
-|---|---|---|---|
-| idle | 48 | 20 | breathing, weight shift, lagging head and tail |
-| listening | 32 | 20 | hand to ear, head tilt, sound waves |
-| thinking | 40 | 20 | hand on chin with finger taps, thought dots |
-| speaking | 24 | 20 | gestures; the mouth is a live viseme overlay |
-| walking | 16 | 20 | leg swing, bob on passing, counter-swinging arms |
-| running | 12 | 24 | forward lean, pumping arms, squash on contact |
-| dancing | 32 | 20 | bounce on the beat, alternating arms, kicks, notes |
-| sleeping | 36 | 12 | slow deep breathing, drifting Z's |
-| waving | 20 | 20 | forearm wave from the elbow |
-| celebrating | 32 | 20 | anticipation crouch, jump, hang, landing squash |
-| error | 28 | 20 | head scratch, crooked shades, sweat drop |
+idle, listening, thinking, speaking (plus `speaking_q`, raised brows for questions), working, walking, running, dancing, waving, sleeping, waking (one-shot), celebrating (one-shot), confused, sad, angry, error, success (one-shot), translating, waiting and greeting (one-shot).
 
-**Runtime.** `src/renderer/sprite/nour-sprite.ts` (`<nour-sprite>`) is the player. It draws one transparent canvas, plays each sequence at its own fps with seamless loops, and cross-fades between sequences (180 ms).
+Frames are rendered at 24 fps from the rig traced 1:1 from the user's picture (`<nour-nx>`). The rig moves its parts independently: head, torso, tail, both legs, and two bendable arms posed with inverse kinematics. It uses easing, overlapping action, squash and stretch, anticipation, and secondary motion on effects.
 
-- **Voice-synced mouth.** The mouth picks `closed`, `small`, `mid` or `wide` from the live `level`, from the speech word events, or from a natural chatter fallback, and draws it on that frame's anchor.
-- **Automatic switching.** `waving`, `celebrating` and `error` return to `idle` by themselves. `say(text, voice)` switches to `speaking` and back. An idle Nour falls asleep after `sleepAfter` ms (90 s by default), and any activity wakes it.
+**Transitions.** Every pose is resolved to a flat vector of numbers, so transition clips are **generated by blending real poses**:
+
+- an **in-clip** grows each state out of a shared NEUTRAL pose;
+- **out-clips** from 4 exit points per loop let the state settle back into NEUTRAL while it keeps moving.
+
+Idle's first frame is exactly NEUTRAL, and every neutral frame shares one image. As a result, any state flows into any other: A loop → A out-clip → B in-clip → B loop. In total that is 1,267 frames: `render.cjs` renders them in about 2 minutes, and `pack.py` packs them into 100 small WebP sheets (16 frames or fewer each, about 21 MB, frame 348×423).
+
+**Engine.** `src/renderer/sprite/nour-sprite.ts` (`<nour-sprite>`):
+
+- **Display rate.** It draws at the display rate (60 Hz) with an additive ("lighter") cross-dissolve between neighbouring 24 fps frames, so opacity stays full.
+- **Hand-overs.** Clips hand over at frame boundaries; the current frame interpolates into the next clip's first frame, with no skipped in-between.
+- **State machine.** One-shots are never cut off. Other states wait for their next exit point and then play out → in. Sleeping always wakes through the waking animation.
+- **Expressions while speaking.** Switching between `speaking` and `speaking_q` is frame-synchronised.
+- **Lip sync from the speech.** `NourVoice` reports each phrase and each word as the speech engine says it (boundary events), and learns the voice's speed. Each word's letters become timed visemes: rest, m/b/p, ee, small, f/v, mid, wide, oo, oh. Mouth anchors exist for every frame, so Nour can talk in any state. A real audio stream can drive the mouth through `loudness`.
+- **Performance.**
+  - Sheets decode off the main thread (fetch → `createImageBitmap`) and GPU warm-ups are queued, at most one per frame.
+  - Only the core states are preloaded, and unused sheets are evicted after 45 s.
+  - Rendering stops when the window or element is hidden, and frames are skipped when nothing changed.
+  - Interpolation turns off if the machine can't keep up.
+  - With reduced motion, interpolation is off and running, dancing and celebrating are swapped for calmer states.
+
+**Checks.**
+
+- `python3 scripts/sprites/check_seams.py` scans all 92 loop and transition chains for pose jumps: a step much larger than both of its neighbours fails the check.
+- The browser test drives the real page through every state and measures the change on screen at every refresh.
 
 **Rebuilding.**
 
 ```bash
 tsc -p .
 node scripts/sprites/render.cjs
+python3 scripts/sprites/check_seams.py
 node scripts/build-preview.mjs
 ```
 
-The last command writes the standalone `preview/Nour Nx.html`: one transparent monkey, with no grids or boxes. Add `?transparent` for a floating window.
+The last command writes `preview/Nour/Nour.html` plus `preview/Nour/sprites/`. Add `?transparent` for a floating window.
 
 ### Link to Nour's Python server
 
@@ -118,16 +103,6 @@ The monkey page connects to the OpenJarvis server (`jarvis serve`, default `http
   ```
 - **Monkey → Python.** Click the monkey and it listens, using the browser's speech recognition. Or press Enter and type. The question goes to Python: the monkey shows `thinking`, the server answers with its engine (Ollama, Claude, ...), using Nour's persona and memories, and the monkey speaks the reply. `POST /v1/nxxr/companion/ask` does the same from Python and returns the text.
 - **Page options.** `?server=http://host:port` points at another server, `?key=...` passes an API key if the server has one, and `?offline` disables the link. Without a server, the monkey still works on its own.
-
-### Build and preview
-
-```bash
-cd nour/desktop
-tsc -p .                          # compiles to build/
-node scripts/build-preview.mjs    # writes "preview/Nour Cat.html" and "preview/Nour Monkey.html"
-```
-
-Open `preview/Nour Cat.html` in Chrome to see all 9 states, switch fur colour, test lip-sync and play a demo sequence.
 
 ## Voice identity
 
