@@ -60,7 +60,7 @@ function hideCompanion() { companion?.hide(); refreshMenu(); }
 function openSettings() {
   if (settingsWin) { settingsWin.show(); settingsWin.focus(); return; }
   settingsWin = new BrowserWindow({
-    width: 520, height: 640, title: "Nour Settings", backgroundColor: "#05070d", resizable: false,
+    width: 540, height: 780, title: "Nour Settings", backgroundColor: "#05070d", resizable: false,
     webPreferences: { preload: path.join(APP_DIR, "preload.js"), contextIsolation: true, nodeIntegration: false },
   });
   settingsWin.loadURL("nour://app/renderer/settings.html");
@@ -102,14 +102,16 @@ ipcMain.handle("brain:ask", async (_e, text) => {
 });
 ipcMain.handle("voice:speech", async (_e, text) => { try { return await brain.speech(String(text)); } catch (e) { return null; } });
 ipcMain.handle("voice:transcribe", async (_e, wav) => { try { return await brain.transcribe(Buffer.from(wav)); } catch (e) { return null; } });
-ipcMain.handle("settings:get", () => ({ ...secrets.getSettings(), hasClaude: secrets.hasSecret("anthropic"), hasOpenAI: secrets.hasSecret("openai"), budget: brain.budget(), model: brain.MODEL, openAtLogin: app.getLoginItemSettings().openAtLogin }));
+ipcMain.handle("voice:list", async () => { try { const v = await brain.elevenVoices(); return { voices: v, suggested: brain.pickVoice(v)?.id || null }; } catch (e) { return { error: e.message, voices: [] }; } });
+ipcMain.handle("settings:get", () => ({ ...secrets.getSettings(), hasClaude: secrets.hasSecret("anthropic"), hasOpenAI: secrets.hasSecret("openai"), hasEleven: secrets.hasSecret("elevenlabs"), elevenModels: brain.EL_MODELS, budget: brain.budget(), model: brain.MODEL, openAtLogin: app.getLoginItemSettings().openAtLogin }));
 ipcMain.handle("settings:save", (_e, data) => {
   if (typeof data.claudeKey === "string" && data.claudeKey.trim()) secrets.setSecret("anthropic", data.claudeKey.trim());
   if (typeof data.openaiKey === "string" && data.openaiKey.trim()) secrets.setSecret("openai", data.openaiKey.trim());
+  if (typeof data.elevenKey === "string" && data.elevenKey.trim()) secrets.setSecret("elevenlabs", data.elevenKey.trim());
   if (data.clearClaude) secrets.setSecret("anthropic", "");
   if (data.clearOpenAI) secrets.setSecret("openai", "");
   const patch = {};
-  for (const k of ["userName", "openaiVoice", "listening", "budgetCap"]) if (data[k] !== undefined) patch[k] = data[k];
+  for (const k of ["userName", "openaiVoice", "listening", "budgetCap", "elevenVoice", "elevenVoiceName", "elevenModel"]) if (data[k] !== undefined) patch[k] = data[k];
   if (patch.budgetCap !== undefined) patch.budgetCap = Math.max(0.5, Math.min(100, Number(patch.budgetCap) || 5));
   secrets.setSettings(patch);
   if (typeof data.openAtLogin === "boolean") app.setLoginItemSettings({ openAtLogin: data.openAtLogin, openAsHidden: true });

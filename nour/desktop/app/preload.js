@@ -16,4 +16,5 @@ contextBridge.exposeInMainWorld("nour", {
   // settings window
   saveSettings: data => ipcRenderer.invoke("settings:save", data),
   testVoice: () => ipcRenderer.invoke("settings:test-voice"),
+  voices: () => ipcRenderer.invoke("voice:list"),
 });

@@ -26,7 +26,7 @@
 <body>
 <main>
   <h1>NOUR</h1>
-  <p class="sub">Your keys are encrypted with your Mac's Keychain. They never leave this Mac except to talk to Claude / OpenAI.</p>
+  <p class="sub">Your keys are encrypted with your Mac's Keychain. They only leave this Mac to talk to Claude, ElevenLabs or OpenAI.</p>
 
   <section>
     <h2>Brain · Claude</h2>
@@ -36,6 +36,17 @@
     <label for="cap">Spending limit (USD)</label>
     <input id="cap" type="number" min="0.5" max="100" step="0.5">
     <div class="hint">Used so far: <b id="spent"></b>. Nour stops calling Claude when the limit is reached.</div>
+  </section>
+
+  <section>
+    <h2>Voice · ElevenLabs (most realistic)</h2>
+    <label for="eleven">ElevenLabs API key <span id="elevenState"></span></label>
+    <input id="eleven" type="password" placeholder="sk_…" autocomplete="off">
+    <div class="hint">From <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank">elevenlabs.io → Settings → API keys</a>. Nour uses it first; OpenAI or the free Mac voice are the backups.</div>
+    <label for="elVoice">Nour's voice</label>
+    <select id="elVoice"><option value="">Save your key to load your voices…</option></select>
+    <label for="elModel">Quality</label>
+    <select id="elModel"><option value="eleven_v4">Most realistic (Eleven v4)</option><option value="eleven_multilingual_v2">Natural (Multilingual v2)</option><option value="eleven_flash_v2_5">Fastest (Flash v2.5)</option></select>
   </section>
 
   <section>

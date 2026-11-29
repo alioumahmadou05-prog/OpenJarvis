@@ -135,7 +135,7 @@ async function speak(text) {
   if (!text) return;
   say(text, Math.min(14000, 2500 + text.length * 60));
   let mp3 = null;
-  if (settings.hasOpenAI) { try { mp3 = await window.nour.speech(text); } catch { mp3 = null; } }
+  if (settings.hasEleven || settings.hasOpenAI) { try { mp3 = await window.nour.speech(text); } catch { mp3 = null; } }
   if (mp3) {
     const ctx = new AudioContext(), buf = await ctx.decodeAudioData(mp3.buffer ? mp3.buffer.slice(mp3.byteOffset, mp3.byteOffset + mp3.byteLength) : mp3);
     const src = ctx.createBufferSource(), an = ctx.createAnalyser(); an.fftSize = 512; src.buffer = buf; src.connect(an); an.connect(ctx.destination);

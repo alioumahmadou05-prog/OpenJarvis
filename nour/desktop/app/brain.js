@@ -129,8 +129,53 @@ async function ask(text, onState = () => {}) {
   return { reply, budget: b };
 }
 
-// ------------------------------------------------------------------ OpenAI voice (optional)
+// ------------------------------------------------------------------ ElevenLabs voice (preferred when a key is set)
+// API (docs, Nov 2026): POST {base}/v1/text-to-speech/{voice_id}?output_format=mp3_44100_128, header xi-api-key,
+// body { text, model_id, voice_settings }; voices: GET {base}/v2/voices.
+const EL_BASE = () => (!app.isPackaged && process.env.NOUR_DEV_ELEVENLABS_BASE) || "https://api.elevenlabs.io";
+const EL_MODELS = ["eleven_v4", "eleven_multilingual_v2", "eleven_flash_v2_5"];    // most realistic → fastest
+async function elevenVoices() {
+  const key = getSecret("elevenlabs"); if (!key) return [];
+  const r = await fetch(`${EL_BASE()}/v2/voices?page_size=100`, { headers: { "xi-api-key": key } });
+  if (!r.ok) throw new Error(`ElevenLabs voices error ${r.status}`);
+  const j = await r.json();
+  return (j.voices || []).map(v => ({ id: v.voice_id, name: v.name, labels: v.labels || {}, category: v.category || "" }));
+}
+/** A young male voice is Nour's default identity. */
+function pickVoice(voices) {
+  const score = v => { const l = v.labels || {}, txt = `${l.description || ""} ${l.descriptive || ""} ${l.use_case || ""} ${v.name}`.toLowerCase();
+    return (l.gender === "male" ? 4 : 0) + (l.age === "young" ? 3 : l.age === "middle_aged" || l.age === "middle aged" ? 1 : 0) +
+      (/conversation|casual|chill|friendly|warm/.test(txt) ? 2 : 0) + (l.accent === "american" || /neutral/.test(txt) ? 1 : 0); };
+  return [...voices].sort((a, b) => score(b) - score(a))[0] || null;
+}
+let elevenModelOk = null;     // remembers the first model that worked
+async function elevenSpeech(text) {
+  const key = getSecret("elevenlabs"); if (!key) return null;
+  const s = getSettings();
+  let voice = s.elevenVoice;
+  if (!voice) { const v = pickVoice(await elevenVoices()); if (!v) throw new Error("No ElevenLabs voice available"); voice = v.id; require("./secrets").setSettings({ elevenVoice: v.id, elevenVoiceName: v.name }); }
+  const wanted = s.elevenModel || EL_MODELS[0];
+  const order = [elevenModelOk && elevenModelOk.from === wanted ? elevenModelOk.model : wanted, ...EL_MODELS].filter((m, i, a) => a.indexOf(m) === i);
+  let last = null;
+  for (const model of order) {
+    const r = await fetch(`${EL_BASE()}/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128`, {
+      method: "POST", headers: { "xi-api-key": key, "Content-Type": "application/json", Accept: "audio/mpeg" },
+      body: JSON.stringify({ text, model_id: model, voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.25, use_speaker_boost: true, speed: 1.03 } }),
+    });
+    if (r.ok) { elevenModelOk = { from: wanted, model }; return Buffer.from(await r.arrayBuffer()); }
+    last = r.status;
+    if (r.status === 401) throw new Error("ElevenLabs key rejected");
+    if (r.status !== 400 && r.status !== 403 && r.status !== 404 && r.status !== 422) break;   // only model problems fall through to the next model
+  }
+  throw new Error(`ElevenLabs voice error ${last}`);
+}
+
+// ------------------------------------------------------------------ voice: ElevenLabs, then OpenAI, else none (free system voice)
 async function speech(text) {
+  if (getSecret("elevenlabs")) { try { return await elevenSpeech(text); } catch (e) { console.warn("ElevenLabs:", e.message); } }
+  return openaiSpeech(text);
+}
+async function openaiSpeech(text) {
   const key = getSecret("openai"); if (!key) return null;
   const r = await fetch("https://api.openai.com/v1/audio/speech", {
     method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -149,4 +194,4 @@ async function transcribe(wav) {
   return ((await r.json()).text || "").trim();
 }
 
-module.exports = { ask, speech, transcribe, budget, MODEL, PRICE, runTool, TOOLS };
+module.exports = { ask, speech, transcribe, budget, MODEL, PRICE, runTool, TOOLS, elevenVoices, pickVoice, EL_MODELS };
