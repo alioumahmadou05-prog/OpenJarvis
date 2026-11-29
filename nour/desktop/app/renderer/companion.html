@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' nour:; script-src 'self' nour: 'wasm-unsafe-eval' blob:; worker-src 'self' nour: blob:; img-src 'self' nour: data: blob:; media-src 'self' nour: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' nour: blob: data:">
+<title>Nour</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; -webkit-user-select: none; user-select: none; }
+  body { display: grid; place-items: end center; }
+  nour-sprite { width: 240px; display: block; margin-bottom: 4px; }
+  #bubble { position: fixed; left: 8px; right: 8px; top: 6px; padding: 6px 10px; border-radius: 12px; background: rgba(8,10,20,.82); color: #e8edff;
+    font: 12.5px/1.35 -apple-system, "Inter", system-ui, sans-serif; text-align: center; opacity: 0; transition: opacity .3s; pointer-events: none; }
+  #bubble.on { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="bubble" role="status" aria-live="polite"></div>
+<nour-sprite id="nour" state="idle" aria-label="Nour"></nour-sprite>
+<script type="module" src="companion.js"></script>
+</body>
+</html>

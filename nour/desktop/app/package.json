@@ -1,0 +1,68 @@
+{
+  "name": "nour",
+  "productName": "Nour",
+  "version": "0.1.0",
+  "description": "Nour AI: your animated monkey assistant on the desktop",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "prepare-assets": "node scripts/prepare.mjs",
+    "start": "electron .",
+    "dist:mac": "electron-builder --mac zip --x64"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "latest"
+  },
+  "devDependencies": {
+    "@huggingface/transformers": "latest",
+    "electron": "45.5.0",
+    "electron-builder": "latest",
+    "esbuild": "latest"
+  },
+  "build": {
+    "appId": "ai.nour.desktop",
+    "productName": "Nour",
+    "files": [
+      "main.js",
+      "preload.js",
+      "brain.js",
+      "secrets.js",
+      "renderer/**",
+      "!renderer/src/**",
+      "assets/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "models",
+        "to": "models"
+      }
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "assets/icon.png",
+      "identity": null,
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "LSUIElement": true,
+        "NSMicrophoneUsageDescription": "Nour listens for its name (\"Nour\") on your Mac and for what you ask it. Nothing is sent anywhere until you call it.",
+        "NSAppleEventsUsageDescription": "Nour opens apps and changes settings when you ask it to."
+      },
+      "darkModeSupport": true,
+      "minimumSystemVersion": "12.0"
+    },
+    "directories": {
+      "output": "dist"
+    },
+    "publish": null
+  },
+  "author": "Nour AI"
+}

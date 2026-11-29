@@ -1,0 +1,205 @@
+// Nour companion: the floating monkey, the microphone (wake word "Nour"), the conversation loop,
+// speaking with lip-sync, click-through on transparent pixels, drag to move.
+import "./lib/nour-sprite.js";
+import { NourVoice } from "./lib/nour-voice.js";
+
+const nour = document.getElementById("nour"), bubble = document.getElementById("bubble");
+const freeVoice = new NourVoice();
+let settings = await window.nour.settings();
+const atlas = await (await fetch("sprites/atlas.json")).json();
+await nour.load(atlas, "sprites/");
+nour.sleepAfter = 0;                                   // the app decides when Nour sleeps
+
+let bubbleT = 0;
+const say = (text, ms = 4000) => { bubble.textContent = text; bubble.classList.add("on"); clearTimeout(bubbleT); bubbleT = setTimeout(() => bubble.classList.remove("on"), ms); };
+const log = m => window.nour.log(m);
+
+// ------------------------------------------------------------------ microphone + voice activity detection
+const RATE = 16000, BLOCK = 320;                       // 20 ms blocks at 16 kHz
+let mode = "wake";                                     // wake | command | busy | off
+let actx = null, stream = null, workletReady = false;
+let noise = 0.008, speaking = false, quiet = 0, seg = [], pre = [], segStart = 0, commandDeadline = 0;
+
+async function startMic() {
+  if (stream) return;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) { say("I can't use the microphone. Allow it in System Settings → Privacy → Microphone."); log("mic error " + e.message); return; }
+  actx = new AudioContext({ sampleRate: RATE });
+  const code = `class Tap extends AudioWorkletProcessor { constructor(){super();this.b=new Float32Array(${BLOCK});this.n=0}
+    process(i){const c=i[0][0]; if(c){for(let k=0;k<c.length;k++){this.b[this.n++]=c[k]; if(this.n===${BLOCK}){this.port.postMessage(this.b.slice(0));this.n=0}}} return true}}
+    registerProcessor("tap", Tap);`;
+  await actx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+  const src = actx.createMediaStreamSource(stream), tap = new AudioWorkletNode(actx, "tap");
+  tap.port.onmessage = e => onBlock(e.data);
+  src.connect(tap); workletReady = true;
+}
+function stopMic() { stream?.getTracks().forEach(t => t.stop()); stream = null; actx?.close(); actx = null; workletReady = false; }
+
+function onBlock(b) {
+  if (mode === "off" || mode === "busy") { pre = []; return; }
+  let s = 0; for (let i = 0; i < b.length; i++) s += b[i] * b[i];
+  const rms = Math.sqrt(s / b.length), loud = rms > Math.max(0.012, noise * 3.2);
+  if (!speaking) {
+    noise = noise * 0.97 + Math.min(rms, 0.05) * 0.03;
+    pre.push(b); if (pre.length > 12) pre.shift();       // 240 ms pre-roll
+    if (loud) { speaking = true; quiet = 0; seg = [...pre]; pre = []; segStart = performance.now(); }
+    else if (mode === "command" && performance.now() > commandDeadline) { mode = "wake"; setState("idle"); say("Okay, call me when you need me.", 2500); }
+    return;
+  }
+  seg.push(b); quiet = loud ? 0 : quiet + 1;
+  const maxBlocks = mode === "wake" ? 150 : 750;        // 3 s for the wake phrase, 15 s for a request
+  const endQuiet = mode === "wake" ? 22 : 45;            // 0.45 s / 0.9 s of silence ends the phrase
+  if (quiet >= endQuiet || seg.length >= maxBlocks) {
+    speaking = false;
+    const done = seg; seg = [];
+    const voiced = done.length - quiet;                  // blocks with speech (minus the trailing silence)
+    if (mode === "wake" && done.length >= maxBlocks) return;   // long talk (TV, conversation): not for Nour, don't spend CPU
+    if (voiced >= 12) handleSpeech(concat(done.slice(0, done.length - Math.floor(quiet * 0.7))));
+  }
+}
+function concat(blocks) { const out = new Float32Array(blocks.length * BLOCK); blocks.forEach((b, i) => out.set(b, i * BLOCK)); return out; }
+
+// ------------------------------------------------------------------ speech → text
+let asrMod = null;
+async function local(samples, lang) { asrMod ||= await import("./lib/asr.js"); return asrMod.transcribeLocal(samples, lang); }
+// The name as Whisper actually hears "Nour" (measured): nour / noor / nur / nor / nora, "Hey Lord", and
+// "or open …" when the N is swallowed. Common words alone ("no", "now") never wake Nour.
+const NAME = "(?:nour|noor|nur|nuur|nuri|noure|nor|nora|noura|nord)";
+const LEAD = "(?:(?:hey|hi|ok|okay|yo|salut|wake up|r[eé]veille[- ]toi)[\\s,!.]+)?";
+const WAKE_RE = new RegExp(`^\\W*${LEAD}${NAME}\\b[\\s,.!?-]*`, "i");
+const HEY_RE = /^\W*(?:hey|ok|okay),?\s+(?:lord|noah|nah|now)\b[\s,.!?-]*/i;
+const OR_CMD_RE = /^\W*or,?\s+(?=(?:open|ouvre|play|call|appelle|what|tell|set|check|send|show|search|cherche|mets|dis)\b)/i;
+export function wakeMatch(text) {
+  const t = String(text || "").trim();
+  const m = t.match(WAKE_RE) || t.match(HEY_RE) || t.match(OR_CMD_RE);
+  return m ? { rest: t.slice(m[0].length).trim() } : null;
+}
+
+let processing = false;
+async function handleSpeech(samples) {
+  if (processing) return;
+  processing = true;
+  try {
+    if (mode === "wake") {
+      const text = await local(samples);
+      log("heard (wake mode): " + text);
+      const m = wakeMatch(text);
+      if (!m) return;
+      const rest = m.rest;
+      if (rest.split(/\s+/).filter(Boolean).length >= 2) return await converse(rest);    // "Nour, open WhatsApp" in one breath
+      return wakeUp();
+    }
+    if (mode === "command") {
+      mode = "busy"; setState("thinking");
+      let text = null;
+      if (settings.hasOpenAI) text = await window.nour.transcribe(wav(samples).buffer);
+      if (!text) text = await local(samples);
+      log("request: " + text);
+      if (!text || text.length < 2) { mode = "wake"; setState("idle"); return; }
+      await converse(text);
+    }
+  } catch (e) { log("speech error " + e.message); mode = "wake"; setState("idle"); }
+  finally { processing = false; }
+}
+
+// ------------------------------------------------------------------ conversation
+function setState(s) { if (nour.state !== s) nour.state = s; }
+function chime() {
+  try { const c = new AudioContext(), o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(880, c.currentTime); o.frequency.exponentialRampToValueAtTime(1320, c.currentTime + 0.12);
+    g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.exponentialRampToValueAtTime(0.18, c.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.25);
+    o.connect(g).connect(c.destination); o.start(); o.stop(c.currentTime + 0.3); setTimeout(() => c.close(), 500); } catch { /* no sound */ }
+}
+async function wakeUp() {
+  if (!stream) await startMic();
+  nour.wake(); chime(); setState("listening"); say("Listening…", 2500);
+  mode = "command"; speaking = false; seg = []; commandDeadline = performance.now() + 7000;
+}
+
+async function converse(text) {
+  mode = "busy"; nour.wake(); setState("thinking"); say("“" + text + "”", 6000);
+  if (/^\W*(stop|stop it|be quiet|shut up|tais-toi|arr[eê]te)\W*$/i.test(text)) { stopSpeaking(); mode = "wake"; setState("idle"); return; }
+  if (/^\W*(go to sleep|sleep|dors|va dormir)\W*$/i.test(text)) { setState("sleeping"); mode = "wake"; return; }
+  const res = await window.nour.ask(text);
+  if (res.error) setState("error");
+  await speak(res.reply);
+  if (!res.error && /\b(opened|done|set to|c'est fait|ouvert)\b/i.test(res.reply)) { setState("success"); }
+  mode = "wake";
+  setTimeout(() => { if (nour.state !== "sleeping" && !/^(success|error)$/.test(nour.state)) setState("idle"); }, 300);
+}
+
+// ------------------------------------------------------------------ speaking (realistic voice if available, free voice otherwise)
+let playing = null;
+function stopSpeaking() { try { playing?.stop(); } catch { /* already stopped */ } playing = null; freeVoice.stop(); }
+async function speak(text) {
+  if (!text) return;
+  say(text, Math.min(14000, 2500 + text.length * 60));
+  let mp3 = null;
+  if (settings.hasOpenAI) { try { mp3 = await window.nour.speech(text); } catch { mp3 = null; } }
+  if (mp3) {
+    const ctx = new AudioContext(), buf = await ctx.decodeAudioData(mp3.buffer ? mp3.buffer.slice(mp3.byteOffset, mp3.byteOffset + mp3.byteLength) : mp3);
+    const src = ctx.createBufferSource(), an = ctx.createAnalyser(); an.fftSize = 512; src.buffer = buf; src.connect(an); an.connect(ctx.destination);
+    const data = new Float32Array(an.fftSize); let raf = 0;
+    setState(/\?\s*$/.test(text) ? "speaking_q" : "speaking");
+    const pump = () => { an.getFloatTimeDomainData(data); let s = 0; for (const v of data) s += v * v; nour.loudness = Math.min(1, Math.sqrt(s / data.length) * 5.5); raf = requestAnimationFrame(pump); };
+    pump(); playing = src;
+    await new Promise(res => { src.onended = res; src.start(); });
+    cancelAnimationFrame(raf); playing = null; ctx.close();
+  } else {
+    await nour.say(text, freeVoice);
+  }
+}
+
+// ------------------------------------------------------------------ click-through, click to talk, drag to move
+const canvas = nour.shadowRoot.querySelector("canvas"), cctx = canvas.getContext("2d", { willReadFrequently: true });
+let ignoring = true, down = null, dragging = false;
+function opaqueAt(x, y) {
+  const r = canvas.getBoundingClientRect(); if (x < r.left || y < r.top || x > r.right || y > r.bottom) return false;
+  const px = Math.floor((x - r.left) * canvas.width / r.width), py = Math.floor((y - r.top) * canvas.height / r.height);
+  try { return cctx.getImageData(px, py, 1, 1).data[3] > 24; } catch { return true; }
+}
+window.addEventListener("mousemove", e => {
+  if (down) { if (!dragging && Math.hypot(e.screenX - down.x, e.screenY - down.y) > 4) { dragging = true; window.nour.dragStart(); } return; }
+  const solid = opaqueAt(e.clientX, e.clientY);
+  if (solid === ignoring) { ignoring = !solid; window.nour.setIgnoreMouse(ignoring); }
+});
+window.addEventListener("mousedown", e => { if (e.button === 0) { down = { x: e.screenX, y: e.screenY }; dragging = false; } });
+window.addEventListener("mouseup", () => {
+  if (!down) return;
+  const wasDrag = dragging; down = null; dragging = false;
+  if (wasDrag) { window.nour.dragEnd(); return; }
+  if (playing || nour.state.startsWith("speaking")) { stopSpeaking(); return; }
+  wakeUp();
+});
+
+// ------------------------------------------------------------------ menu-bar commands, life
+window.nour.onState(s => setState(s));
+window.nour.onCommand(async c => {
+  if (c === "listen") wakeUp();
+  if (c === "mic-on") { settings.listening = true; await startMic(); mode = "wake"; say("I'm listening for “Nour”.", 2500); }
+  if (c === "mic-off") { settings.listening = false; stopMic(); mode = "off"; say("Microphone off.", 2500); }
+  if (c === "settings-changed") settings = await window.nour.settings();
+  if (c === "test-voice") { settings = await window.nour.settings(); mode = "busy"; await speak("Hey, it's Nour. Ready when you are."); mode = "wake"; setState("idle"); }
+});
+// small things on its own while nothing happens; dozes off after a long quiet time
+let lastActive = performance.now();
+nour.addEventListener("statechange", e => { if (e.detail.state !== "idle" && e.detail.state !== "sleeping") lastActive = performance.now(); });
+setInterval(() => {
+  const idleFor = performance.now() - lastActive;
+  if (nour.state === "idle" && mode === "wake" && idleFor > 10 * 60 * 1000) setState("sleeping");
+  else if (nour.state === "idle" && mode === "wake" && Math.random() < 0.25) { const f = ["waving", "dancing", "waiting"][Math.floor(Math.random() * 3)]; setState(f); setTimeout(() => nour.state === f && setState("idle"), 3500); }
+}, 30000);
+
+// ------------------------------------------------------------------ start
+function wav(samples) {   // 16-bit PCM WAV for the transcription API
+  const b = new ArrayBuffer(44 + samples.length * 2), v = new DataView(b), w = (o, s) => [...s].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + samples.length * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, RATE, true); v.setUint32(28, RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i])) * 0x7fff, true);
+  return new Uint8Array(b);
+}
+if (settings.listening) { await startMic(); mode = "wake"; } else mode = "off";
+import("./lib/asr.js").then(m => m.loadASR()).then(() => log("speech model ready")).catch(e => log("speech model error " + e.message));
+nour.state = "greeting";
+say(settings.hasClaude ? "Hey! Say “Nour” when you need me." : "Hi! Add your Claude key in Settings (menu bar) so I can think.", 5000);
+window.__nourTest = { handleSpeech: s => handleSpeech(s), converse, wakeMatch, get mode() { return mode; }, set mode(m) { mode = m; } };   // diagnostics

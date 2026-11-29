@@ -1,0 +1,6 @@
+node_modules/
+dist/
+models/
+renderer/lib/
+renderer/ort/
+renderer/sprites/

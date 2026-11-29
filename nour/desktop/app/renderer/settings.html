@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' nour:; script-src 'self' nour:; style-src 'self' 'unsafe-inline'">
+<title>Nour Settings</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #05070d; color: #e8edff; font: 14px/1.5 -apple-system, "Inter", system-ui, sans-serif; }
+  main { padding: 22px 26px 26px; }
+  h1 { font-weight: 300; letter-spacing: .28em; font-size: 18px; margin: 0 0 4px; }
+  p.sub { color: #8a96bd; margin: 0 0 18px; font-size: 13px; }
+  section { border: 1px solid #172042; border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; }
+  h2 { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: #8a96bd; margin: 0 0 10px; font-weight: 500; }
+  label { display: block; font-size: 13px; margin: 8px 0 4px; }
+  input[type=text], input[type=password], input[type=number], select { width: 100%; box-sizing: border-box; background: #0b1224; color: #e8edff; border: 1px solid #1d2850; border-radius: 9px; padding: 8px 10px; font: inherit; }
+  input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid #46aaff; outline-offset: 1px; }
+  .hint { color: #8a96bd; font-size: 12px; margin-top: 4px; }
+  .hint a { color: #7cc4ff; }
+  .ok { color: #4ade80; } .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  button { background: #e8edff; color: #050815; border: 0; border-radius: 999px; padding: 8px 16px; font: inherit; font-weight: 600; cursor: pointer; }
+  button.ghost { background: transparent; color: #e8edff; border: 1px solid #2a3560; font-weight: 400; }
+  #msg { margin-left: 8px; color: #8a96bd; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>NOUR</h1>
+  <p class="sub">Your keys are encrypted with your Mac's Keychain. They never leave this Mac except to talk to Claude / OpenAI.</p>
+
+  <section>
+    <h2>Brain · Claude</h2>
+    <label for="claude">Claude API key <span id="claudeState"></span></label>
+    <input id="claude" type="password" placeholder="sk-ant-…" autocomplete="off">
+    <div class="hint">Create one at <a href="https://console.anthropic.com/settings/keys" target="_blank">console.anthropic.com/settings/keys</a>. Model: <span id="model"></span>.</div>
+    <label for="cap">Spending limit (USD)</label>
+    <input id="cap" type="number" min="0.5" max="100" step="0.5">
+    <div class="hint">Used so far: <b id="spent"></b>. Nour stops calling Claude when the limit is reached.</div>
+  </section>
+
+  <section>
+    <h2>Realistic voice · OpenAI (optional)</h2>
+    <label for="openai">OpenAI API key <span id="openaiState"></span></label>
+    <input id="openai" type="password" placeholder="sk-…" autocomplete="off">
+    <div class="hint">From <a href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com/api-keys</a>. Without it, Nour uses the free voice of your Mac.</div>
+    <label for="voice">Voice</label>
+    <select id="voice"><option value="ash">Ash (young, warm)</option><option value="verse">Verse</option><option value="echo">Echo</option><option value="ballad">Ballad</option><option value="alloy">Alloy</option></select>
+  </section>
+
+  <section>
+    <h2>You</h2>
+    <label for="name">Your name</label>
+    <input id="name" type="text" autocomplete="off">
+    <label><input id="login" type="checkbox"> Open Nour when my Mac starts</label>
+    <label><input id="listen" type="checkbox"> Listen for “Nour” (on this Mac only)</label>
+  </section>
+
+  <div class="row"><button id="save">Save</button><button id="test" class="ghost">Test voice</button><span id="msg" role="status"></span></div>
+</main>
+<script src="settings.js"></script>
+</body>
+</html>
