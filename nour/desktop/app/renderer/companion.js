@@ -61,8 +61,13 @@ function onBlock(b) {
 function concat(blocks) { const out = new Float32Array(blocks.length * BLOCK); blocks.forEach((b, i) => out.set(b, i * BLOCK)); return out; }
 
 // ------------------------------------------------------------------ speech → text
-let asrMod = null;
-async function local(samples, lang) { asrMod ||= await import("./lib/asr.js"); return asrMod.transcribeLocal(samples, lang); }
+// speech recognition runs in a worker thread: the monkey keeps moving while Nour listens and thinks
+const asrWorker = new Worker("lib/asr-worker.js", { type: "module" });
+const asrPending = new Map(); let asrId = 0;
+asrWorker.onmessage = ({ data }) => { const p = asrPending.get(data.id); if (!p) return; asrPending.delete(data.id); data.ok ? p.resolve(data.text ?? "") : p.reject(new Error(data.error)); };
+asrWorker.onerror = e => log("speech worker error " + (e.message || e));
+const asrCall = msg => new Promise((resolve, reject) => { const id = ++asrId; asrPending.set(id, { resolve, reject }); asrWorker.postMessage({ id, ...msg }, msg.samples ? [msg.samples.buffer] : []); });
+async function local(samples, lang) { return asrCall({ type: "transcribe", samples, language: lang }); }
 // The name as Whisper actually hears "Nour" (measured): nour / noor / nur / nor / nora, "Hey Lord", and
 // "or open …" when the N is swallowed. Common words alone ("no", "now") never wake Nour.
 const NAME = "(?:nour|noor|nur|nuur|nuri|noure|nor|nora|noura|nord)";
@@ -151,12 +156,16 @@ async function speak(text) {
 }
 
 // ------------------------------------------------------------------ click-through, click to talk, drag to move
-const canvas = nour.shadowRoot.querySelector("canvas"), cctx = canvas.getContext("2d", { willReadFrequently: true });
+const canvas = nour.shadowRoot.querySelector("canvas");
 let ignoring = true, down = null, dragging = false;
+// Hit test against the monkey's silhouette (head circle + body), computed with no pixel readback:
+// reading canvas pixels on every mouse move forces a GPU sync and makes the animation stutter.
 function opaqueAt(x, y) {
   const r = canvas.getBoundingClientRect(); if (x < r.left || y < r.top || x > r.right || y > r.bottom) return false;
-  const px = Math.floor((x - r.left) * canvas.width / r.width), py = Math.floor((y - r.top) * canvas.height / r.height);
-  try { return cctx.getImageData(px, py, 1, 1).data[3] > 24; } catch { return true; }
+  const u = (x - r.left) / r.width, v = (y - r.top) / r.height;
+  const head = ((u - 0.5) / 0.40) ** 2 + ((v - 0.34) / 0.25) ** 2 <= 1;          // head + ears
+  const body = u > 0.22 && u < 0.86 && v > 0.52 && v < 0.98;                      // T-shirt, arms, legs, tail
+  return head || body;
 }
 window.addEventListener("mousemove", e => {
   if (down) { if (!dragging && Math.hypot(e.screenX - down.x, e.screenY - down.y) > 4) { dragging = true; window.nour.dragStart(); } return; }
@@ -199,7 +208,7 @@ function wav(samples) {   // 16-bit PCM WAV for the transcription API
   return new Uint8Array(b);
 }
 if (settings.listening) { await startMic(); mode = "wake"; } else mode = "off";
-import("./lib/asr.js").then(m => m.loadASR()).then(() => log("speech model ready")).catch(e => log("speech model error " + e.message));
+asrCall({ type: "load" }).then(() => log("speech model ready")).catch(e => log("speech model error " + e.message));
 nour.state = "greeting";
 say(settings.hasClaude ? "Hey! Say “Nour” when you need me." : "Hi! Add your Claude key in Settings (menu bar) so I can think.", 5000);
 window.__nourTest = { handleSpeech: s => handleSpeech(s), converse, wakeMatch, get mode() { return mode; }, set mode(m) { mode = m; } };   // diagnostics

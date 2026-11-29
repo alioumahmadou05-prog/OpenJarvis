@@ -1,7 +1,7 @@
 {
   "name": "nour",
   "productName": "Nour",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Nour AI: your animated monkey assistant on the desktop",
   "main": "main.js",
   "private": true,

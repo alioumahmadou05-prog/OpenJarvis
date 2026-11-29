@@ -86,7 +86,7 @@ export class NourSprite extends HTMLElement {
   private visible = true;
   private reduced = false;
   private interpolate = true;
-  private slowFrames = 0;
+  private avgDt = 1 / 60;          // smoothed frame time, for graceful degradation
   private lastSig = "";
   private idleSince = performance.now();
   // mouth
@@ -306,9 +306,11 @@ export class NourSprite extends HTMLElement {
     this.warmQueue.shift()?.();                 // at most one GPU warm-up per displayed frame
     const A = this.atlas!; if (!A || !this.cur) { this.last = now; return; }
     const dt = Math.min(0.1, (now - this.last) / 1000); this.last = now;
-    // graceful degradation: if the machine can't keep up, stop interpolating
-    this.slowFrames = dt > 0.028 ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 1);
-    if (this.slowFrames > 90 && this.interpolate) this.interpolate = false;
+    // graceful degradation: stop interpolating only while the machine is persistently slow, and turn it back on
+    // when it recovers (a one-off hitch, e.g. a model loading, must not leave the animation choppy for good)
+    this.avgDt = this.avgDt * 0.97 + Math.min(dt, 0.1) * 0.03;
+    if (this.interpolate && this.avgDt > 0.036) this.interpolate = false;
+    else if (!this.interpolate && !this.reduced && this.avgDt < 0.022) this.interpolate = true;
     const before = this.frameOf(this.cur);
     this.cur.t += dt; if (this.from) this.from.t += dt;
     if (this.blend < 1) { this.blend = Math.min(1, this.blend + (dt * 1000) / BLEND_MS); if (this.blend >= 1) this.from = null; }
