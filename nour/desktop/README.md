@@ -47,9 +47,11 @@ Earlier drafts (an original cat, and a redrawn "baby" monkey) were replaced by t
 
 Nour is **one animated monkey on a transparent canvas**. There are no galleries, thumbnails or preview grids: the sprite sheets are internal assets that load on demand. The old cat, the "baby" monkey and their gallery pages have been removed.
 
-**Frames.** `scripts/sprites/poses.js` defines **20 states**, each with its own movement and expression:
+**Frames.** `scripts/sprites/poses.js` defines **23 states**, each with its own movement and expression:
 
-idle, listening, thinking, speaking (plus `speaking_q`, raised brows for questions), working, walking, running, dancing, waving, sleeping, waking (one-shot), celebrating (one-shot), confused, sad, angry, error, success (one-shot), translating, waiting and greeting (one-shot).
+idle, listening, thinking, speaking (plus `speaking_q`, raised brows for questions), working, walking, running, dancing, waving, sleeping, waking (one-shot), celebrating (one-shot), confused, sad, angry, error, success (one-shot), translating, waiting, greeting (one-shot), jumping (one-shot), landing (one-shot) and surprised (one-shot).
+
+**Blender rig.** The frames are rendered by a Blender skeleton rig: the torso bends (with the NxxR shirt), the tail is a 7-bone chain with follow-through, the legs use IK, and the glasses are attached to the head. See [`scripts/blender/README.md`](scripts/blender/README.md).
 
 Frames are rendered at 24 fps from the rig traced 1:1 from the user's picture (`<nour-nx>`). The rig moves its parts independently: head, torso, tail, both legs, and two bendable arms posed with inverse kinematics. It uses easing, overlapping action, squash and stretch, anticipation, and secondary motion on effects.
 
@@ -83,7 +85,10 @@ Idle's first frame is exactly NEUTRAL, and every neutral frame shares one image.
 
 ```bash
 tsc -p .
-node scripts/sprites/render.cjs
+node scripts/blender/export_layers.cjs
+node scripts/blender/dump_poses.cjs
+python scripts/blender/rig_render.py      # Blender's Python (bpy)
+node scripts/sprites/render.cjs --blender
 python3 scripts/sprites/check_seams.py
 node scripts/build-preview.mjs
 ```

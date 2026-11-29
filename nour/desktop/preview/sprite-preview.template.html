@@ -99,7 +99,7 @@ askBox.addEventListener("keydown", e => {
 });
 
 const KEYS = { "1": "idle", "2": "listening", "3": "thinking", "4": "speaking", "5": "working", "6": "walking", "7": "running", "8": "dancing", "9": "waving", "0": "sleeping",
-  g: "greeting", c: "celebrating", k: "success", q: "confused", s: "sad", a: "angry", e: "error", t: "translating", w: "waiting" };
+  g: "greeting", c: "celebrating", k: "success", q: "confused", s: "sad", a: "angry", e: "error", t: "translating", w: "waiting", j: "jumping", l: "landing", u: "surprised" };
 const glow = document.getElementById("glow");
 nour.addEventListener("statechange", e => glow.classList.toggle("on", /^(listening|speaking|translating)/.test(e.detail.state)));
 document.addEventListener("keydown", e => {

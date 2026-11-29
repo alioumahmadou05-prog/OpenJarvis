@@ -176,7 +176,7 @@ window.addEventListener("mousedown", e => { if (e.button === 0) { down = { x: e.
 window.addEventListener("mouseup", () => {
   if (!down) return;
   const wasDrag = dragging; down = null; dragging = false;
-  if (wasDrag) { window.nour.dragEnd(); return; }
+  if (wasDrag) { window.nour.dragEnd(); if (nour.state === "idle") setState("landing"); return; }   // dropped: lands with a squash
   if (playing || nour.state.startsWith("speaking")) { stopSpeaking(); return; }
   wakeUp();
 });
@@ -196,7 +196,7 @@ nour.addEventListener("statechange", e => { if (e.detail.state !== "idle" && e.d
 setInterval(() => {
   const idleFor = performance.now() - lastActive;
   if (nour.state === "idle" && mode === "wake" && idleFor > 10 * 60 * 1000) setState("sleeping");
-  else if (nour.state === "idle" && mode === "wake" && Math.random() < 0.25) { const f = ["waving", "dancing", "waiting"][Math.floor(Math.random() * 3)]; setState(f); setTimeout(() => nour.state === f && setState("idle"), 3500); }
+  else if (nour.state === "idle" && mode === "wake" && Math.random() < 0.25) { const f = ["waving", "dancing", "waiting", "jumping"][Math.floor(Math.random() * 4)]; setState(f); setTimeout(() => nour.state === f && setState("idle"), 3500); }
 }, 30000);
 
 // ------------------------------------------------------------------ start
@@ -209,6 +209,7 @@ function wav(samples) {   // 16-bit PCM WAV for the transcription API
 }
 if (settings.listening) { await startMic(); mode = "wake"; } else mode = "off";
 asrCall({ type: "load" }).then(() => log("speech model ready")).catch(e => log("speech model error " + e.message));
-nour.state = "greeting";
+nour.state = "landing";                                   // drops onto the desktop, then says hello
+setTimeout(() => { if (nour.state === "idle" || nour.state === "landing") nour.state = "greeting"; }, 1250);
 say(settings.hasClaude ? "Hey! Say “Nour” when you need me." : "Hi! Add your Claude key in Settings (menu bar) so I can think.", 5000);
 window.__nourTest = { handleSpeech: s => handleSpeech(s), converse, wakeMatch, get mode() { return mode; }, set mode(m) { mode = m; } };   // diagnostics

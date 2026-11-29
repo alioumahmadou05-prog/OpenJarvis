@@ -5,7 +5,7 @@ script through the HTTP endpoints / :mod:`openjarvis.nxxr.companion_client`) can
 
 - set the animation state (any of :data:`STATES`: idle, listening, thinking, speaking, working,
   walking, running, dancing, waving, sleeping, waking, celebrating, confused, sad, angry, error,
-  success, translating, waiting, greeting)
+  success, translating, waiting, greeting, jumping, landing, surprised)
 - make Nour say something out loud (the page speaks it with Nour's voice and lip-syncs)
 - ask Nour a question: the server thinks with its engine (Ollama, Claude, ...) and the
   monkey speaks the answer
@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 STATES = (
     "idle", "listening", "thinking", "speaking", "working", "walking", "running", "dancing",
     "waving", "sleeping", "waking", "celebrating", "confused", "sad", "angry", "error",
-    "success", "translating", "waiting", "greeting",
+    "success", "translating", "waiting", "greeting", "jumping", "landing", "surprised",
 )
 HISTORY_TURNS = 8  # conversation turns kept for context (cheap on small models)
 MAX_REPLY_TOKENS = 400  # spoken replies stay short

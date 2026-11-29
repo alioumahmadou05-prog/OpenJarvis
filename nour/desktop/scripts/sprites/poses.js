@@ -212,6 +212,37 @@ const SEQ = {
       fx: { ".dots3 circle:nth-of-type(1)": { y: -8 * max(0, sin(2 * p)) }, ".dots3 circle:nth-of-type(2)": { y: -8 * max(0, sin(2 * p - 0.8)) }, ".dots3 circle:nth-of-type(3)": { y: -8 * max(0, sin(2 * p - 1.6)) } } };
   } },
 
+  // one-shot: anticipation crouch, launch, airborne tuck, landing squash, recover
+  jumping: { frames: 32, fps: 24, loop: false, oneShot: true, next: "idle", noIn: true, pose(t) {
+    const crouch = seg(t, 0, 0.16) * (1 - seg(t, 0.16, 0.24)), air = seg(t, 0.2, 0.42) * (1 - seg(t, 0.52, 0.72));
+    const land = seg(t, 0.7, 0.76) * (1 - seg(t, 0.76, 0.92)), y = -150 * air + 14 * crouch + 12 * land;
+    const sy = 1 - 0.10 * crouch - 0.11 * land + 0.06 * air * (1 - seg(t, 0.36, 0.48));
+    const arms = seg(t, 0.12, 0.3) * (1 - seg(t, 0.6, 0.8)), back = crouch * 0.8;
+    return { rig: { y, sx: 2 - sy, sy, r: -2 * air }, head: { y: 6 * crouch - 6 * air + 4 * land, r: -4 * air }, tail: { r: -24 * air + 14 * land },
+      legL: { r: -8 * air }, legR: { r: 8 * air },
+      armL: { up: lerp(0, 28, back) + lerp(0, 150, arms) * (1 - back), fo: -14 * arms }, armR: { up: lerp(0, -28, back) + lerp(0, -150, arms) * (1 - back), fo: 14 * arms },
+      show: { mcover: air, mO: air * 0.9 } };
+  } },
+
+  // one-shot: drops in from above, lands with a big squash, recovers
+  landing: { frames: 30, fps: 24, loop: false, oneShot: true, next: "idle", noIn: true, pose(t) {
+    const fall = 1 - seg(t, 0, 0.3), impact = seg(t, 0.28, 0.34) * (1 - seg(t, 0.34, 0.6)), wobble = seg(t, 0.55, 0.65) * (1 - seg(t, 0.65, 0.85));
+    const y = -260 * fall * fall + 18 * impact - 6 * wobble, sy = 1 + 0.06 * fall - 0.16 * impact + 0.04 * wobble;
+    return { rig: { y, sx: 2 - sy, sy }, head: { y: 10 * impact - 4 * wobble, r: 3 * wobble }, tail: { r: -30 * fall + 18 * impact },
+      armL: { up: 120 * fall + 40 * impact, fo: -20 * fall }, armR: { up: -120 * fall - 40 * impact, fo: 20 * fall },
+      show: { mcover: Math.max(fall, impact), mO: fall, mSmile: seg(t, 0.6, 0.8) * (1 - seg(t, 0.9, 1)) } };
+  } },
+
+  // one-shot: startle (quick hop back, hands up, "O" mouth, brows up), then settle
+  surprised: { frames: 36, fps: 24, loop: false, oneShot: true, next: "idle", noIn: true, pose(t) {
+    const jolt = seg(t, 0, 0.1) * (1 - seg(t, 0.55, 0.85)), hop = seg(t, 0.02, 0.12) * (1 - seg(t, 0.12, 0.26));
+    const hands = seg(t, 0.04, 0.16) * (1 - seg(t, 0.6, 0.88));
+    const L = ik("L", [470, 700]), R = ik("R", [748, 700]);
+    return { rig: { y: -22 * hop, r: 3 * jolt, x: 10 * jolt, sy: 1 + 0.04 * hop }, head: { y: -8 * jolt, r: 4 * jolt }, tail: { r: -26 * jolt },
+      glasses: { y: -6 * jolt }, armL: { up: L.up * hands, fo: L.fo * hands }, armR: { up: R.up * hands, fo: R.fo * hands },
+      show: { mcover: jolt, mO: jolt, bRaise: jolt } };
+  } },
+
   // one-shot: hello! two waves with a little bounce, then neutral
   greeting: { frames: 36, fps: 24, loop: false, oneShot: true, next: "idle", noIn: true, pose(t) {
     const raise = seg(t, 0, 0.22) * (1 - seg(t, 0.8, 1)), base = ik("R", [846, 700]), face = seg(t, 0.05, 0.2) * (1 - seg(t, 0.85, 1));
@@ -326,4 +357,4 @@ function stateMeta() {
     exits: s.exits === "any" ? "any" : String(s.exits || "").startsWith("via:") ? s.exits : exitsOf(k), variantOf: s.variantOf || null, inFrames: !s.noIn && k !== "idle" && !s.variantOf ? TRANS : 0 }]));
 }
 
-window.NX = { SEQ, plan, renderClipFrame, mouthAnchor, stateMeta, TRANS };
+window.NX = { SEQ, plan, renderClipFrame, mouthAnchor, stateMeta, TRANS, clipFrame, ARMS, blend, NEUTRAL, exitsOf, applyFlat };

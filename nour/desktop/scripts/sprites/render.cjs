@@ -1,9 +1,13 @@
 // Renders every clip (state loops + transition clips) to transparent PNG frames, mouth visemes,
 // then packs WebP sprite sheets + atlas.json.  Usage: node scripts/sprites/render.cjs  (after tsc)
+//   --blender : the body comes from the Blender rig (build/blender/body, see scripts/blender/); this pass
+//               only draws the effects (zzz, sparkles, notes…) and the glasses glint on top, and records
+//               the mouth anchors, then composites both into build/frames.
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path"), { execFileSync } = require("child_process");
 const ROOT = path.resolve(__dirname, "../.."), OUT = path.join(ROOT, "build/frames"), W = 360;
-const arg = process.argv[2] || "", anchorsOnly = arg === "--anchors-only";
+const blender = process.argv.includes("--blender"), BODY = path.join(ROOT, "build/blender/body"), FX = path.join(ROOT, "build/blender/fx");
+const arg = process.argv.slice(2).find(a => a !== "--blender") || "", anchorsOnly = arg === "--anchors-only";
 const only = arg && !anchorsOnly ? new Set(arg.split(",")) : null;   // optional: re-render some states
 
 const html = `<!doctype html><html><head><style>html,body{margin:0;background:transparent}nour-nx{width:${W}px;display:block}</style></head>
@@ -30,7 +34,9 @@ const MBOX = [551, 619, 120, 70];
   const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 600, height: 700 }, deviceScaleFactor: 1 });
   const tmp = path.join(OUT, "render.html"); fs.writeFileSync(tmp, html);
   await p.goto("file://" + tmp); await p.waitForTimeout(300);
-  await p.evaluate(() => { const s = document.createElement("style"); s.textContent = "*{animation:none!important;transition:none!important}.aura{opacity:0!important}"; document.querySelector("nour-nx").shadowRoot.append(s); });
+  await p.evaluate(fxOnly => { const s = document.createElement("style"); s.textContent = "*{animation:none!important;transition:none!important}.aura{opacity:0!important}"
+    + (fxOnly ? ".rig>:not(.fx),.shadow,.portal{visibility:hidden!important}.glint,.glint *{visibility:visible!important}" : ""); document.querySelector("nour-nx").shadowRoot.append(s); }, blender);
+  if (blender) fs.rmSync(FX, { recursive: true, force: true });
   const plan = await p.evaluate(() => NX.plan()), states = await p.evaluate(() => NX.stateMeta());
   const el = p.locator("nour-nx"), meta = { frame: null, states, clips: [], mouth: null };
   let n = 0; const t0 = Date.now();
@@ -43,7 +49,11 @@ const MBOX = [551, 619, 120, 70];
     for (let i = 0; i < clip.frames; i++) {
       await p.evaluate(([c, i]) => NX.renderClipFrame(document.querySelector("nour-nx"), c, i), [clip, i]);
       anchors.push(await p.evaluate(() => NX.mouthAnchor(document.querySelector("nour-nx"))));
-      if (redo) await el.screenshot({ path: path.join(dir, String(i).padStart(3, "0") + ".png"), omitBackground: true });
+      if (blender) {           // effects layer only when something is on (most frames have none)
+        const on = await p.evaluate(([c, i]) => { const F = NX.clipFrame(c.state, c.kind, i, c.exit);
+          return F.glint >= 0 || ["zzz", "waves", "thought", "bulb", "qmarks", "sparkles", "notes", "steam", "bubbles", "dots3", "burst", "dust"].some(k => F["op." + k] > 0.003); }, [clip, i]);
+        if (on) { fs.mkdirSync(path.join(FX, id), { recursive: true }); await el.screenshot({ path: path.join(FX, id, String(i).padStart(3, "0") + ".png"), omitBackground: true }); }
+      } else if (redo) await el.screenshot({ path: path.join(dir, String(i).padStart(3, "0") + ".png"), omitBackground: true });
       n++;
     }
     meta.clips.push({ ...clip, id, mouthAnchors: anchors });   // every frame: Nour can talk in any state
@@ -60,5 +70,6 @@ const MBOX = [551, 619, 120, 70];
   fs.writeFileSync(path.join(OUT, "meta.json"), JSON.stringify(meta));
   await b.close();
   console.log(`\nrendered in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  if (blender) execFileSync("python3", [path.join(ROOT, "scripts/blender/compose.py"), BODY, FX, OUT], { stdio: "inherit" });
   execFileSync("python3", [path.join(__dirname, "pack.py"), OUT, path.join(ROOT, "assets/sprites/nx")], { stdio: "inherit" });
 })();
