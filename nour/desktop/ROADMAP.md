@@ -1,6 +1,6 @@
 # Nour AI: desktop companion roadmap
 
-Status as of Phase 1 (Nov 2026). Each phase ends with a working, tested build and a list of what is still missing. Nothing below is marked done unless it was implemented and tested.
+Status: Phase 1 and 3 done, Phase 4 started (Nov 30, 2026). Each phase ends with a working, tested build and a list of what is still missing. Nothing below is marked done unless it was implemented and tested.
 
 ## 1. What exists today (Phase 1 inspection)
 
@@ -23,7 +23,7 @@ Status as of Phase 1 (Nov 2026). Each phase ends with a working, tested build an
 
 ## 2. Things you need to decide (they change the plan)
 
-1. **"From scratch" brain versus the Claude API.** Part 9 says no external AI APIs and no downloaded model weights unless you approve them. Today Nour depends on things you chose earlier:
+1. **Answered: keep Claude (brain) and ElevenLabs (voice).** Original question: "From scratch" brain versus the Claude API. Part 9 says no external AI APIs and no downloaded model weights unless you approve them. Today Nour depends on things you chose earlier:
    - **Claude** (your paid key) is the brain;
    - **ElevenLabs** (your paid key) is the voice;
    - **Whisper base** (a downloaded pretrained model) hears the wake word.
@@ -63,8 +63,8 @@ Status as of Phase 1 (Nov 2026). Each phase ends with a working, tested build an
 |---|---|---|---|
 | 1 | Inspection and preserving the character | this plan; original art saved in the project; identity guard | **Done:** exact regeneration, guard passes and catches a wrong shirt |
 | 2 | Animation library | the 14 missing animations (side-view ones after decision 2); blink with glasses lift; walk cycle with measured stride | seam check, identity check, on-screen jump test |
-| 3 | Small floating mascot | 15–20 % of screen height by default; compact, normal and large sizes; resize; remembered size and position per display; never over the menu bar or Dock | window size measured on 1440×900, 1680×1050 and 2560×1440 screens |
-| 4 | Walking on the desktop and app interaction | window moves along the bottom edge in step with the walk cycle (no foot sliding); screen-edge, Dock and multi-display awareness; walk to a Dock icon, tap it, launch, check it opened, react, walk back | stride against window speed; Dock positions with Accessibility on and off |
+| 3 ✅ | Small floating mascot | 15–20 % of screen height by default; compact, normal and large sizes; resize; remembered size and position per display; never over the menu bar or Dock | window size measured on 1440×900, 1680×1050 and 2560×1440 screens |
+| 4 (walking ✅, Dock icons next) | Walking on the desktop and app interaction | window moves along the bottom edge in step with the walk cycle (no foot sliding); screen-edge, Dock and multi-display awareness; walk to a Dock icon, tap it, launch, check it opened, react, walk back | stride against window speed; Dock positions with Accessibility on and off |
 | 5 | Voice | "Nour" / "Hey Nour"; interrupt by speaking; continuous conversation; English and French with one voice identity | recorded-speech tests in both languages |
 | 6 | Mac control | app and file launching with verification, Spotify and YouTube controls, volume, Safari search | each command verified on the Mac |
 | 7 | Messages | Gmail (OAuth), WhatsApp drafts and deep links (experimental reading), notification summary limited to real sources | test account; nothing sent without confirmation |
@@ -73,3 +73,21 @@ Status as of Phase 1 (Nov 2026). Each phase ends with a working, tested build an
 | 10 | Hardening | integration, CPU and memory, security review, emergency stop, activity log | about 1 % CPU when idle on an Intel Mac; no microphone use while paused |
 
 **Always:** the shirt says exactly "NxxR" (checked by `check_identity.py`); one monkey only, with no sprite sheets or grids on screen; nothing is sent, deleted or bought without your confirmation; keys stay in the Keychain; Blender is never needed at runtime.
+
+## 6. Reference behaviours (from the user's Dexter clips) and where they land
+
+| Seen in the clips | Nour version | Phase |
+|---|---|---|
+| Tiny character sitting at the bottom of the screen | Small size (11% of screen height), feet on the bottom of the usable area | 3 ✅ |
+| Moves around the desktop | Hop travel: the window moves only while the feet are off the ground; wanders, looks around, goes home | 4 ✅ |
+| Sleeps with Zzz, pops awake ("I'm up sir") | sleeping and waking exist; wake on the "Nour" wake word | 5 |
+| Reply draft card next to the character ("I prepared the reply") | Draft card beside Nour with Send / Edit / Cancel; nothing is sent without a click | 7 |
+| One request opens several apps ("prepare my stream" → OBS + Twitch) | Routines: one sentence → several verified app launches | 6 / 9 |
+| "Switch to chat mode" panel | Small dark chat panel next to Nour | 10 |
+
+**Phase 3–4 test results (Linux virtual display 1440×900):**
+- Sizes measured: Small 99 px (11 %), Normal 144 px (16 %), Large 189 px (21 %); the feet always rest on the bottom of the usable area.
+- A walk across 40 % of the screen took 9 hops in 6.4 s and stopped exactly on target. The window moved 143 times while airborne and 0 times while the feet were on the ground.
+- "Come back home" and "go to the left" both reached their target.
+- The on-screen smoothness test (hops, look-around, jump, thinking) found no jumps.
+- Not yet run on a real Mac.

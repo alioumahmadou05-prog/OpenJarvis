@@ -121,9 +121,56 @@ async function wakeUp() {
   mode = "command"; speaking = false; seg = []; commandDeadline = performance.now() + 7000;
 }
 
+// ------------------------------------------------------------------ moving across the desktop
+// Nour travels in small hops. The window only moves while the feet are in the air (HOP window of the hop clip),
+// so the feet never slide on the desktop; each landing lines up exactly with where the window stops.
+const HOP = [0.22, 0.66], ease = k => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
+let travel = null;
+function walkTo(targetX) {
+  stopTravel();
+  return window.nour.geometry().then(g => new Promise(resolve => {
+    if (!g) return resolve(false);
+    const wa = g.workArea, x0 = g.bounds.x, to = Math.round(Math.max(wa.x, Math.min(wa.x + wa.width - g.bounds.width, targetX)));
+    if (Math.abs(to - x0) < 6) return resolve(true);
+    const dir = to > x0 ? 1 : -1, clip = dir > 0 ? "hopR.loop" : "hopL.loop";
+    travel = { to, dir, clip, x: x0, y: g.bounds.y, hop: Math.max(40, Math.round(g.mw * 0.9)), from: x0, dest: x0, lastT: -1, started: false, last: false, resolve };
+    nour.wake(); setState(dir > 0 ? "hopR" : "hopL");
+  }));
+}
+function stopTravel(arrived = false) {
+  if (!travel) return;
+  const t = travel; travel = null;
+  if (/^hop/.test(nour.state)) setState("idle");
+  t.resolve(arrived);
+}
+(function travelTick() {
+  requestAnimationFrame(travelTick);
+  const t = travel; if (!t) return;
+  const p = nour.progress;
+  if (p.id !== t.clip) { if (t.started && t.last) stopTravel(true); return; }   // still taking off, or landed for good
+  if (!t.started || p.t < t.lastT) {                                            // a new hop begins: plan where it lands
+    t.started = true; t.from = t.x;
+    const left = Math.abs(t.to - t.x); t.dest = t.x + t.dir * Math.min(t.hop, left);
+    if (Math.abs(t.to - t.dest) < 2) { t.last = true; setState("idle"); }        // this is the last hop: idle comes after it
+  }
+  t.lastT = p.t;
+  const k = Math.max(0, Math.min(1, (p.t - HOP[0]) / (HOP[1] - HOP[0]))), x = Math.round(t.from + (t.dest - t.from) * ease(k));
+  if (x !== t.x) { t.x = x; window.nour.move(x, t.y); }
+})();
+async function goHome() { const g = await window.nour.geometry(); if (g) return walkTo(g.home.x); }
+async function goEdge(side) { const g = await window.nour.geometry(); if (g) return walkTo(side < 0 ? g.workArea.x : g.workArea.x + g.workArea.width - g.bounds.width); }
+// spoken movement commands, handled locally (instant, no Claude call), English and French
+const MOVES = [
+  [/\b(go|move|walk|hop)\b.*\bleft\b|\b(va|vas|aller)\b.*\bgauche\b/i, () => goEdge(-1), "On my way left."],
+  [/\b(go|move|walk|hop)\b.*\bright\b|\b(va|vas|aller)\b.*\bdroite\b/i, () => goEdge(1), "Heading right."],
+  [/\b(come (back|here)|go (back )?home|back to your (place|spot))\b|\b(reviens|viens ici|retourne)\b/i, () => goHome(), "Coming back."],
+  [/\blook around\b|\bregarde autour\b/i, () => { setState("looking"); }, "Let me see…"],
+];
+
 async function converse(text) {
-  mode = "busy"; nour.wake(); setState("thinking"); say("“" + text + "”", 6000);
-  if (/^\W*(stop|stop it|be quiet|shut up|tais-toi|arr[eê]te)\W*$/i.test(text)) { stopSpeaking(); mode = "wake"; setState("idle"); return; }
+  for (const [re, act, line] of MOVES) if (re.test(text)) { mode = "wake"; say(line, 2000); await act(); return; }
+  mode = "busy"; stopTravel(); nour.wake(); setState("thinking"); say("“" + text + "”", 6000);
+  if (/^\W*(stop|stop it|be quiet|shut up|tais-toi|arr[eê]te)\W*$/i.test(text)) { stopSpeaking(); stopTravel(); mode = "wake"; setState("idle"); return; }
   if (/^\W*(go to sleep|sleep|dors|va dormir)\W*$/i.test(text)) { setState("sleeping"); mode = "wake"; return; }
   const res = await window.nour.ask(text);
   if (res.error) setState("error");
@@ -168,7 +215,7 @@ function opaqueAt(x, y) {
   return head || body;
 }
 window.addEventListener("mousemove", e => {
-  if (down) { if (!dragging && Math.hypot(e.screenX - down.x, e.screenY - down.y) > 4) { dragging = true; window.nour.dragStart(); } return; }
+  if (down) { if (!dragging && Math.hypot(e.screenX - down.x, e.screenY - down.y) > 4) { dragging = true; stopTravel(); window.nour.dragStart(); } return; }
   const solid = opaqueAt(e.clientX, e.clientY);
   if (solid === ignoring) { ignoring = !solid; window.nour.setIgnoreMouse(ignoring); }
 });
@@ -183,11 +230,15 @@ window.addEventListener("mouseup", () => {
 
 // ------------------------------------------------------------------ menu-bar commands, life
 window.nour.onState(s => setState(s));
+window.nour.onLayout(l => { document.documentElement.style.setProperty("--mw", l.mw + "px"); });
+window.nour.geometry().then(g => g && document.documentElement.style.setProperty("--mw", g.mw + "px"));   // size at start-up
 window.nour.onCommand(async c => {
   if (c === "listen") wakeUp();
   if (c === "mic-on") { settings.listening = true; await startMic(); mode = "wake"; say("I'm listening for “Nour”.", 2500); }
   if (c === "mic-off") { settings.listening = false; stopMic(); mode = "off"; say("Microphone off.", 2500); }
   if (c === "settings-changed") settings = await window.nour.settings();
+  if (c === "home") goHome();
+  if (c === "stop") { stopSpeaking(); stopTravel(); if (mode !== "off") mode = "wake"; setState("idle"); say("Stopped.", 1500); }
   if (c === "test-voice") { settings = await window.nour.settings(); mode = "busy"; await speak("Hey, it's Nour. Ready when you are."); mode = "wake"; setState("idle"); }
 });
 // small things on its own while nothing happens; dozes off after a long quiet time
@@ -196,8 +247,20 @@ nour.addEventListener("statechange", e => { if (e.detail.state !== "idle" && e.d
 setInterval(() => {
   const idleFor = performance.now() - lastActive;
   if (nour.state === "idle" && mode === "wake" && idleFor > 10 * 60 * 1000) setState("sleeping");
-  else if (nour.state === "idle" && mode === "wake" && Math.random() < 0.25) { const f = ["waving", "dancing", "waiting", "jumping"][Math.floor(Math.random() * 4)]; setState(f); setTimeout(() => nour.state === f && setState("idle"), 3500); }
+  else if (nour.state === "idle" && mode === "wake" && !travel && settings.wander !== false && Math.random() < 0.45) wander();
+  else if (nour.state === "idle" && mode === "wake" && !travel && Math.random() < 0.25) { const f = ["waving", "dancing", "waiting", "jumping", "looking"][Math.floor(Math.random() * 5)]; setState(f); setTimeout(() => nour.state === f && setState("idle"), 3500); }
 }, 30000);
+// a little walk on its own: hop somewhere nearby, look around, sometimes go back home later
+let awayFromHome = false;
+async function wander() {
+  const g = await window.nour.geometry(); if (!g) return;
+  if (awayFromHome && Math.random() < 0.5) { awayFromHome = false; await goHome(); return; }
+  const wa = g.workArea, span = wa.width - g.bounds.width, cur = g.bounds.x - wa.x;
+  let to = cur + (Math.random() < 0.5 ? -1 : 1) * span * (0.12 + Math.random() * 0.25);
+  if (to < 0 || to > span) to = cur - (to - cur);                     // bounce off the screen edge
+  const ok = await walkTo(wa.x + to); awayFromHome = true;
+  if (ok && Math.random() < 0.6 && nour.state === "idle") setState("looking");
+}
 
 // ------------------------------------------------------------------ start
 function wav(samples) {   // 16-bit PCM WAV for the transcription API
@@ -212,4 +275,4 @@ asrCall({ type: "load" }).then(() => log("speech model ready")).catch(e => log("
 nour.state = "landing";                                   // drops onto the desktop, then says hello
 setTimeout(() => { if (nour.state === "idle" || nour.state === "landing") nour.state = "greeting"; }, 1250);
 say(settings.hasClaude ? "Hey! Say “Nour” when you need me." : "Hi! Add your Claude key in Settings (menu bar) so I can think.", 5000);
-window.__nourTest = { handleSpeech: s => handleSpeech(s), converse, wakeMatch, get mode() { return mode; }, set mode(m) { mode = m; } };   // diagnostics
+window.__nourTest = { walkTo, goHome, get travel() { return travel; }, handleSpeech: s => handleSpeech(s), converse, wakeMatch, get mode() { return mode; }, set mode(m) { mode = m; } };   // diagnostics

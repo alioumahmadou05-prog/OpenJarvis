@@ -15,6 +15,8 @@ async function load() {
   $("voice").value = s.openaiVoice || "ash";
   $("name").value = s.userName || "";
   $("login").checked = !!s.openAtLogin;
+  $("size").value = s.sizeMode || "small";
+  $("wander").checked = s.wander !== false;
   $("listen").checked = s.listening !== false;
 }
 async function loadVoices(s) {
@@ -33,7 +35,7 @@ $("save").onclick = async () => {
     const sel = $("elVoice"), opt = sel.options[sel.selectedIndex];
     await window.nour.saveSettings({ claudeKey, openaiKey, elevenKey, elevenModel: $("elModel").value,
       ...(sel.value ? { elevenVoice: sel.value, elevenVoiceName: opt.textContent.split(" · ")[0] } : {}), budgetCap: +$("cap").value, openaiVoice: $("voice").value, userName: $("name").value.trim(),
-      openAtLogin: $("login").checked, listening: $("listen").checked });
+      openAtLogin: $("login").checked, sizeMode: $("size").value, wander: $("wander").checked, listening: $("listen").checked });
   } catch (e) { $("msg").textContent = "Could not save: " + String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""); return; }
   $("claude").value = ""; $("openai").value = ""; $("eleven").value = "";
   $("msg").textContent = "Saved ✓"; load();

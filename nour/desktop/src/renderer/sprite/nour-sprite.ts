@@ -115,6 +115,14 @@ export class NourSprite extends HTMLElement {
   get states(): string[] { return this.atlas ? Object.keys(this.atlas.states).filter(s => !this.atlas!.states[s].variantOf) : []; }
   /** What is on screen right now (state + clip kind), for debugging and tests. */
   get playing(): string { return this.cur ? this.cur.id : ""; }
+  /** Exact playback position of the clip on screen, as a fraction of the clip (0..1). Used to move the
+   *  window in step with the animation (e.g. only while the feet are off the ground during a hop). */
+  get progress(): { id: string; t: number } {
+    if (!this.cur || !this.atlas) return { id: "", t: 0 };
+    const c = this.atlas.clips[this.cur.id], st = this.atlas.states[c.state], f = this.cur.t * c.fps;
+    const loops = c.kind === "loop" && !st.oneShot;
+    return { id: this.cur.id, t: loops ? (f % c.frames) / c.frames : Math.min(1, f / c.frames) };
+  }
   /** Current mouth shape, whether the render loop is running, and which sheets are in memory (diagnostics). */
   get viseme(): string { return this.viseme_(performance.now()); }
   get active(): boolean { return this.running; }

@@ -48,6 +48,17 @@ const armK = (side, T, k) => { const a = ik(side, T); return { up: a.up * k, fo:
 const glintAt = (t, at) => { const k = (t - at) / 0.12; return k > 0 && k < 1 ? k : -1; };
 const breathe = (p, a = 0.012) => ({ sy: 1 + a * sin(p) });
 
+const HOP_AIR0 = 0.22, HOP_AIR1 = 0.66;
+function hopPose(t, dir) {
+  const crouch = seg(t, 0, 0.18) * (1 - seg(t, 0.18, 0.26)), air = seg(t, HOP_AIR0 - 0.04, HOP_AIR0 + 0.08) * (1 - seg(t, HOP_AIR1 - 0.1, HOP_AIR1));
+  const k = clamp01((t - HOP_AIR0) / (HOP_AIR1 - HOP_AIR0)), arc = sin(Math.PI * k) * (t > HOP_AIR0 && t < HOP_AIR1 ? 1 : 0);
+  const land = seg(t, HOP_AIR1 - 0.02, HOP_AIR1 + 0.06) * (1 - seg(t, HOP_AIR1 + 0.06, 0.96));
+  const sy = 1 - 0.08 * crouch - 0.09 * land + 0.04 * air * (1 - k);
+  return { rig: { y: -62 * arc + 9 * crouch + 8 * land, r: 6 * dir * air, sx: 2 - sy, sy }, head: { x: 6 * dir * air, y: 4 * crouch + 3 * land - 3 * air, r: 4 * dir * air },
+    tail: { r: -16 * dir * air + 10 * land }, legL: { r: -6 * air }, legR: { r: 6 * air },
+    armL: { up: 22 * air + 10 * crouch, fo: -10 * air }, armR: { up: -22 * air - 10 * crouch, fo: 10 * air }, glasses: { y: -2 * air } };
+}
+
 const SEQ = {
   idle: { frames: 60, fps: 24, loop: true, exitCount: 8, pose(t) {
     // idle frame 0 IS the neutral pose every transition starts from / ends on (raw(t) - raw(0))
@@ -212,6 +223,21 @@ const SEQ = {
       fx: { ".dots3 circle:nth-of-type(1)": { y: -8 * max(0, sin(2 * p)) }, ".dots3 circle:nth-of-type(2)": { y: -8 * max(0, sin(2 * p - 0.8)) }, ".dots3 circle:nth-of-type(3)": { y: -8 * max(0, sin(2 * p - 1.6)) } } };
   } },
 
+  // travel hops (one hop per clip, chained by the app while it moves the window): the window only moves while
+  // the feet are off the ground (t in [HOP_AIR0, HOP_AIR1]), so the feet never slide on the desktop
+  hopR: { frames: 16, fps: 24, loop: false, oneShot: true, next: "hopR", noIn: true, pose: t => hopPose(t, 1) },
+  hopL: { frames: 16, fps: 24, loop: false, oneShot: true, next: "hopL", noIn: true, pose: t => hopPose(t, -1) },
+
+  // one-shot: stops and looks around (left, right, a little up), curious brows, then back to neutral
+  looking: { frames: 72, fps: 24, loop: false, oneShot: true, next: "idle", noIn: true, pose(t) {
+    const env = seg(t, 0, 0.12) * (1 - seg(t, 0.86, 1));
+    const look = env * (seg(t, 0.06, 0.24) - 2 * seg(t, 0.36, 0.56) + seg(t, 0.66, 0.84));   // left → right → centre
+    const up = env * pulse((t - 0.56) / 0.3, 1) * 0.6;
+    return { head: { x: -14 * look, y: -4 * up, r: -7 * look - 3 * up }, glasses: { x: -5 * look, y: -2 * up }, rig: { r: -1.5 * look, ...breathe(TAU * t, 0.01) },
+      tail: { r: 10 * look }, armL: { up: 6 * env * abs(look), fo: 0 }, armR: { up: -6 * env * abs(look), fo: 0 },
+      show: { bRaise: env * 0.8, mcover: up * 0.6, mO: up * 0.5 } };
+  } },
+
   // one-shot: anticipation crouch, launch, airborne tuck, landing squash, recover
   jumping: { frames: 32, fps: 24, loop: false, oneShot: true, next: "idle", noIn: true, pose(t) {
     const crouch = seg(t, 0, 0.16) * (1 - seg(t, 0.16, 0.24)), air = seg(t, 0.2, 0.42) * (1 - seg(t, 0.52, 0.72));
@@ -357,4 +383,4 @@ function stateMeta() {
     exits: s.exits === "any" ? "any" : String(s.exits || "").startsWith("via:") ? s.exits : exitsOf(k), variantOf: s.variantOf || null, inFrames: !s.noIn && k !== "idle" && !s.variantOf ? TRANS : 0 }]));
 }
 
-window.NX = { SEQ, plan, renderClipFrame, mouthAnchor, stateMeta, TRANS, clipFrame, ARMS, blend, NEUTRAL, exitsOf, applyFlat };
+window.NX = { HOP: [HOP_AIR0, HOP_AIR1], SEQ, plan, renderClipFrame, mouthAnchor, stateMeta, TRANS, clipFrame, ARMS, blend, NEUTRAL, exitsOf, applyFlat };

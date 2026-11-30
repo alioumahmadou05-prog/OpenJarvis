@@ -8,7 +8,11 @@ const brain = require("./brain");
 
 const APP_DIR = __dirname;
 const MODELS_DIR = app.isPackaged ? path.join(process.resourcesPath, "models") : path.join(APP_DIR, "models");
-const W = 260, H = 316;
+// Size: a small desktop companion (like a mascot sitting on the desktop), scaled to each screen's height.
+const SIZES = { small: 0.11, normal: 0.16, large: 0.21 };      // monkey height / usable screen height
+const BUBBLE_H = 64;                                           // speech-bubble space above the monkey
+const FRAME_AR = (() => { try { const f = JSON.parse(fs.readFileSync(path.join(APP_DIR, "renderer/sprites/atlas.json"))).frame; return f.w / f.h; } catch { return 338 / 423; } })();
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 let companion = null, settingsWin = null, tray = null, dragTimer = null;
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -35,14 +39,39 @@ function serveNour() {
 }
 
 // ------------------------------------------------------------------ windows
-function defaultPosition() {
-  const wa = screen.getPrimaryDisplay().workArea;
-  return { x: wa.x + wa.width - W - 24, y: wa.y + wa.height - H - 8 };
+function layoutFor(display) {
+  const wa = display.workArea, mode = secrets.getSettings().sizeMode || "small";
+  const mh = Math.round(clamp(wa.height * (SIZES[mode] || SIZES.small), 80, 460)), mw = Math.round(mh * FRAME_AR);
+  return { mh, mw, w: Math.max(240, Math.round(mw * 2.2)), h: mh + BUBBLE_H, mode };
+}
+const displayById = id => screen.getAllDisplays().find(d => d.id === id) || screen.getPrimaryDisplay();
+// "home" = where the user last put Nour, stored per display as fractions of the usable area (survives resolution changes)
+function homeBounds() {
+  const h = secrets.getSettings().home, d = h ? displayById(h.display) : screen.getPrimaryDisplay(), L = layoutFor(d), wa = d.workArea;
+  const fx = h ? h.fx : 0.97, fy = h ? h.fy : 1;
+  return { x: Math.round(wa.x + fx * (wa.width - L.w)), y: Math.round(wa.y + fy * (wa.height - L.h)), width: L.w, height: L.h };
+}
+// keep the window inside the usable area (never under the menu bar or the Dock)
+function clampBounds(b) {
+  const wa = screen.getDisplayMatching(b).workArea;
+  return { ...b, x: Math.round(clamp(b.x, wa.x, wa.x + wa.width - b.width)), y: Math.round(clamp(b.y, wa.y, wa.y + wa.height - b.height)) };
+}
+function sendLayout() {
+  if (!companion) return;
+  const L = layoutFor(screen.getDisplayMatching(companion.getBounds()));
+  companion.webContents.send("companion:layout", { mh: L.mh, mw: L.mw, mode: L.mode });
+}
+// size or screen change: resize around the monkey's feet, keep it on its screen
+function relayout(toHome = false) {
+  if (!companion) return;
+  const cur = companion.getBounds(), d = screen.getDisplayMatching(cur), L = layoutFor(d);
+  const b = toHome ? homeBounds() : { x: Math.round(cur.x + cur.width / 2 - L.w / 2), y: cur.y + cur.height - L.h, width: L.w, height: L.h };
+  companion.setBounds(clampBounds(b)); sendLayout();
 }
 function createCompanion() {
-  const pos = secrets.getSettings().position || defaultPosition();
+  const pos = clampBounds(homeBounds());
   companion = new BrowserWindow({
-    width: W, height: H, x: pos.x, y: pos.y, frame: false, transparent: true, backgroundColor: "#00000000",
+    width: pos.width, height: pos.height, x: pos.x, y: pos.y, frame: false, transparent: true, backgroundColor: "#00000000",
     resizable: false, maximizable: false, minimizable: false, fullscreenable: false, hasShadow: false,
     skipTaskbar: true, alwaysOnTop: true, show: false, focusable: true,
     webPreferences: { preload: path.join(APP_DIR, "preload.js"), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
@@ -51,6 +80,7 @@ function createCompanion() {
   companion.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   companion.setIgnoreMouseEvents(true, { forward: true });
   companion.loadURL("nour://app/renderer/companion.html");
+  companion.webContents.on("did-finish-load", sendLayout);
   companion.once("ready-to-show", () => companion.showInactive());
   companion.on("closed", () => (companion = null));
 }
@@ -84,6 +114,12 @@ function refreshMenu() {
     { label: visible ? "Hide Nour" : "Show Nour", click: () => (visible ? hideCompanion() : showCompanion()) },
     { label: "Talk to Nour   ⌥Space", click: () => { showCompanion(); companion?.webContents.send("companion:command", "listen"); } },
     { type: "separator" },
+    { label: "Size", submenu: Object.keys(SIZES).map(k => ({ label: k[0].toUpperCase() + k.slice(1), type: "radio", checked: (s.sizeMode || "small") === k,
+      click: () => { secrets.setSettings({ sizeMode: k }); relayout(); refreshMenu(); } })) },
+    { label: "Wander around the desktop", type: "checkbox", checked: s.wander !== false, click: m => { secrets.setSettings({ wander: m.checked }); companion?.webContents.send("companion:command", "settings-changed"); } },
+    { label: "Come back home", click: () => { showCompanion(); companion?.webContents.send("companion:command", "home"); } },
+    { label: "Stop everything", click: () => companion?.webContents.send("companion:command", "stop") },
+    { type: "separator" },
     { label: "Listen for \"Nour\"", type: "checkbox", checked: s.listening, click: m => { secrets.setSettings({ listening: m.checked }); companion?.webContents.send("companion:command", m.checked ? "mic-on" : "mic-off"); refreshMenu(); } },
     { label: "Open at login", type: "checkbox", checked: login, click: m => { app.setLoginItemSettings({ openAtLogin: m.checked, openAsHidden: true }); refreshMenu(); } },
     { label: `Claude budget: $${b.spent.toFixed(3)} of $${(s.budgetCap || 5).toFixed(2)}`, enabled: false },
@@ -111,11 +147,13 @@ ipcMain.handle("settings:save", (_e, data) => {
   if (data.clearClaude) secrets.setSecret("anthropic", "");
   if (data.clearOpenAI) secrets.setSecret("openai", "");
   const patch = {};
-  for (const k of ["userName", "openaiVoice", "listening", "budgetCap", "elevenVoice", "elevenVoiceName", "elevenModel"]) if (data[k] !== undefined) patch[k] = data[k];
+  for (const k of ["userName", "openaiVoice", "listening", "budgetCap", "elevenVoice", "elevenVoiceName", "elevenModel", "sizeMode", "wander"]) if (data[k] !== undefined) patch[k] = data[k];
   if (patch.budgetCap !== undefined) patch.budgetCap = Math.max(0.5, Math.min(100, Number(patch.budgetCap) || 5));
   secrets.setSettings(patch);
   if (typeof data.openAtLogin === "boolean") app.setLoginItemSettings({ openAtLogin: data.openAtLogin, openAsHidden: true });
+  if (patch.sizeMode && !SIZES[patch.sizeMode]) delete patch.sizeMode;
   companion?.webContents.send("companion:command", "settings-changed");
+  if (patch.sizeMode) relayout();
   refreshMenu();
   return { ok: true };
 });
@@ -129,7 +167,22 @@ ipcMain.on("win:drag-start", () => {
 });
 ipcMain.on("win:drag-end", () => {
   clearInterval(dragTimer); dragTimer = null;
-  if (companion) { const [x, y] = companion.getPosition(); secrets.setSettings({ position: { x, y } }); }
+  if (!companion) return;
+  const b = clampBounds(companion.getBounds()), d = screen.getDisplayMatching(b), wa = d.workArea;
+  companion.setBounds(b);
+  // where the user drops Nour becomes home (on that display), stored as fractions of the usable area
+  secrets.setSettings({ home: { display: d.id, fx: clamp((b.x - wa.x) / Math.max(1, wa.width - b.width), 0, 1), fy: clamp((b.y - wa.y) / Math.max(1, wa.height - b.height), 0, 1) } });
+  relayout();                                     // a different screen may mean a different size
+});
+// walking across the desktop: the renderer moves the window in step with the hop animation
+ipcMain.handle("win:geometry", () => {
+  if (!companion) return null;
+  const b = companion.getBounds(), d = screen.getDisplayMatching(b), L = layoutFor(d);
+  return { bounds: b, workArea: d.workArea, home: clampBounds(homeBounds()), mw: L.mw, mh: L.mh };
+});
+ipcMain.on("win:move", (_e, x, y) => {
+  if (!companion || dragTimer) return;
+  const b = companion.getBounds(); companion.setBounds(clampBounds({ ...b, x: Math.round(x), y: Math.round(y ?? b.y) }));
 });
 ipcMain.on("log", (_e, m) => console.log("[companion]", m));
 
@@ -141,6 +194,7 @@ app.whenReady().then(async () => {
   refreshMenu();
   if (process.platform === "darwin") { try { await systemPreferences.askForMediaAccess("microphone"); } catch { /* user decides */ } }
   createCompanion();
+  for (const ev of ["display-metrics-changed", "display-added", "display-removed"]) screen.on(ev, () => setTimeout(() => relayout(ev === "display-removed"), 300));
   globalShortcut.register("Alt+Space", () => { showCompanion(); companion?.webContents.send("companion:command", "listen"); });
   if (!secrets.hasSecret("anthropic")) setTimeout(openSettings, 1500);
   setInterval(refreshMenu, 30000);
