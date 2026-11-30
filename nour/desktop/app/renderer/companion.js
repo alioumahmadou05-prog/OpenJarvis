@@ -126,14 +126,14 @@ async function wakeUp() {
 // so the feet never slide on the desktop; each landing lines up exactly with where the window stops.
 const HOP = [0.22, 0.66], ease = k => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
 let travel = null;
-function walkTo(targetX) {
+function walkTo(targetX, leap = 0.9) {
   stopTravel();
   return window.nour.geometry().then(g => new Promise(resolve => {
     if (!g) return resolve(false);
     const wa = g.workArea, x0 = g.bounds.x, to = Math.round(Math.max(wa.x, Math.min(wa.x + wa.width - g.bounds.width, targetX)));
     if (Math.abs(to - x0) < 6) return resolve(true);
     const dir = to > x0 ? 1 : -1, clip = dir > 0 ? "hopR.loop" : "hopL.loop";
-    travel = { to, dir, clip, x: x0, y: g.bounds.y, hop: Math.max(40, Math.round(g.mw * 0.9)), from: x0, dest: x0, lastT: -1, started: false, last: false, resolve };
+    travel = { to, dir, clip, x: x0, y: g.bounds.y, hop: Math.max(40, Math.round(g.mw * leap)), from: x0, dest: x0, lastT: -1, started: false, last: false, resolve };
     nour.wake(); setState(dir > 0 ? "hopR" : "hopL");
   }));
 }
@@ -157,6 +157,31 @@ function stopTravel(arrived = false) {
   const k = Math.max(0, Math.min(1, (p.t - HOP[0]) / (HOP[1] - HOP[0]))), x = Math.round(t.from + (t.dest - t.from) * ease(k));
   if (x !== t.x) { t.x = x; window.nour.move(x, t.y); }
 })();
+// opening an app: hop over to its Dock icon (longer leaps), tap it — the main process launches the app on the tap —
+// then react once the launch is verified and hop back home
+const until = (cond, ms) => new Promise(r => { const t0 = performance.now(); (function f() { if (cond() || performance.now() - t0 > ms) r(); else requestAnimationFrame(f); })(); });
+window.nour.onGotoApp(async ({ id, name, icon }) => {
+  try {
+    nour.wake(); say(`Opening ${name}…`, 3000);
+    const g = await window.nour.geometry();
+    const dockBelow = icon && g && icon.y >= g.workArea.y + g.workArea.height - 4;      // Dock at the bottom, icon under his feet
+    if (dockBelow) { awayForApp = true; await walkTo(icon.x + icon.w / 2 - g.bounds.width / 2, 1.8); }
+    setState("tapping");
+    await until(() => nour.progress.id === "tapping.loop" && nour.progress.t > 0.38, 4000);   // the moment the finger lands
+  } finally { window.nour.tapped(id); }
+});
+window.nour.onAppOpened(async ({ name, ok }) => {
+  await until(() => nour.state !== "tapping", 2500);
+  holdReaction = performance.now() + 1800;
+  setState(ok ? "success" : "confused");
+});
+let awayForApp = false;
+async function backHomeAfterApp() {
+  if (!awayForApp) return; awayForApp = false;                // hop back home once he has told you, after the celebration
+  await until(() => !/^(tapping|success|confused)$/.test(nour.state), 5000);
+  await new Promise(r => setTimeout(r, 600));
+  const g = await window.nour.geometry(); if (g && Math.abs(g.bounds.x - g.home.x) > 8 && !travel) walkTo(g.home.x, 1.8);
+}
 async function goHome() { const g = await window.nour.geometry(); if (g) return walkTo(g.home.x); }
 async function goEdge(side) { const g = await window.nour.geometry(); if (g) return walkTo(side < 0 ? g.workArea.x : g.workArea.x + g.workArea.width - g.bounds.width); }
 // spoken movement commands, handled locally (instant, no Claude call), English and French
@@ -170,7 +195,7 @@ const MOVES = [
 async function converse(text) {
   for (const [re, act, line] of MOVES) if (re.test(text)) { mode = "wake"; say(line, 2000); await act(); return; }
   mode = "busy"; stopTravel(); nour.wake(); setState("thinking"); say("“" + text + "”", 6000);
-  if (/^\W*(stop|stop it|be quiet|shut up|tais-toi|arr[eê]te)\W*$/i.test(text)) { stopSpeaking(); stopTravel(); mode = "wake"; setState("idle"); return; }
+  if (/^\W*(stop|stop it|be quiet|shut up|tais-toi|arr[eê]te)\W*$/i.test(text)) { stopSpeaking(); stopTravel(); window.nour.stopTasks(); mode = "wake"; setState("idle"); return; }
   if (/^\W*(go to sleep|sleep|dors|va dormir)\W*$/i.test(text)) { setState("sleeping"); mode = "wake"; return; }
   const res = await window.nour.ask(text);
   if (res.error) setState("error");
@@ -178,6 +203,7 @@ async function converse(text) {
   if (!res.error && /\b(opened|done|set to|c'est fait|ouvert)\b/i.test(res.reply)) { setState("success"); }
   mode = "wake";
   setTimeout(() => { if (nour.state !== "sleeping" && !/^(success|error)$/.test(nour.state)) setState("idle"); }, 300);
+  backHomeAfterApp();
 }
 
 // ------------------------------------------------------------------ speaking (realistic voice if available, free voice otherwise)
@@ -229,7 +255,9 @@ window.addEventListener("mouseup", () => {
 });
 
 // ------------------------------------------------------------------ menu-bar commands, life
-window.nour.onState(s => setState(s));
+let holdReaction = 0;          // a reaction (success after opening an app) isn't cut off by the brain's next "thinking"
+window.nour.onState(s => { if (performance.now() < holdReaction && /^(thinking|working)$/.test(s)) return; setState(s); });
+window.nour.onTimer(async what => { nour.wake(); setState("surprised"); say("⏰ " + what, 8000); if (mode !== "busy") { const m = mode; mode = "busy"; await speak(`Time's up: ${what}.`); mode = m; } });
 window.nour.onLayout(l => { document.documentElement.style.setProperty("--mw", l.mw + "px"); });
 window.nour.geometry().then(g => g && document.documentElement.style.setProperty("--mw", g.mw + "px"));   // size at start-up
 window.nour.onCommand(async c => {
@@ -238,7 +266,7 @@ window.nour.onCommand(async c => {
   if (c === "mic-off") { settings.listening = false; stopMic(); mode = "off"; say("Microphone off.", 2500); }
   if (c === "settings-changed") settings = await window.nour.settings();
   if (c === "home") goHome();
-  if (c === "stop") { stopSpeaking(); stopTravel(); if (mode !== "off") mode = "wake"; setState("idle"); say("Stopped.", 1500); }
+  if (c === "stop") { window.nour.stopTasks(); stopSpeaking(); stopTravel(); if (mode !== "off") mode = "wake"; setState("idle"); say("Stopped.", 1500); }
   if (c === "test-voice") { settings = await window.nour.settings(); mode = "busy"; await speak("Hey, it's Nour. Ready when you are."); mode = "wake"; setState("idle"); }
 });
 // small things on its own while nothing happens; dozes off after a long quiet time

@@ -228,6 +228,23 @@ const SEQ = {
   hopR: { frames: 16, fps: 24, loop: false, oneShot: true, next: "hopR", noIn: true, pose: t => hopPose(t, 1) },
   hopL: { frames: 16, fps: 24, loop: false, oneShot: true, next: "hopL", noIn: true, pose: t => hopPose(t, -1) },
 
+  // one-shot: looks down at the app icon under him (the Dock), leans in and taps it twice, straightens up
+  tapping: { frames: 40, fps: 24, loop: false, oneShot: true, next: "idle", noIn: true, pose(t) {
+    const reach = seg(t, 0, 0.25) * (1 - seg(t, 0.74, 0.95)), tap = reach * pulse((t - 0.3) / 0.4, 0.5);
+    const R = ik("R", [826, 968 + 18 * tap]);              // down and out to the side: the hand never covers the NxxR letters
+    return { rig: { y: 8 * reach + 3 * tap, r: -3 * reach }, torso: { sy: 1 - 0.02 * tap }, head: { x: 7 * reach, y: 9 * reach + 2 * tap, r: 7 * reach },
+      glasses: { y: 1 * reach }, tail: { r: -10 * reach + 6 * tap }, armR: { up: R.up * reach, fo: R.fo * reach }, armL: { up: 8 * reach, fo: 0 },
+      show: { mcover: reach, mO: reach * 0.7 } };
+  } },
+
+  // one-shot: points to his right (the user's right on screen), looking where he points, then back
+  pointing: { frames: 44, fps: 24, loop: false, oneShot: true, next: "idle", noIn: true, pose(t) {
+    const p = seg(t, 0, 0.22) * (1 - seg(t, 0.74, 0.95)), jab = p * pulse((t - 0.25) / 0.3, 1) * 0.5;
+    const R = ik("R", [905 + 10 * jab, 790]);
+    return { rig: { r: -2 * p, x: 4 * p }, head: { x: 10 * p, r: 5 * p }, glasses: { x: 4 * p }, tail: { r: 12 * p },
+      armR: { up: R.up * p, fo: R.fo * p }, armL: { up: -6 * p, fo: 0 }, show: { bRaise: p * 0.6, mcover: p, mSmile: p } };
+  } },
+
   // one-shot: stops and looks around (left, right, a little up), curious brows, then back to neutral
   looking: { frames: 72, fps: 24, loop: false, oneShot: true, next: "idle", noIn: true, pose(t) {
     const env = seg(t, 0, 0.12) * (1 - seg(t, 0.86, 1));

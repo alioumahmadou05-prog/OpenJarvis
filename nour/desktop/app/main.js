@@ -5,6 +5,7 @@ const fs = require("fs");
 const { pathToFileURL } = require("url");
 const secrets = require("./secrets");
 const brain = require("./brain");
+const mac = brain.mac;
 
 const APP_DIR = __dirname;
 const MODELS_DIR = app.isPackaged ? path.join(process.resourcesPath, "models") : path.join(APP_DIR, "models");
@@ -81,6 +82,7 @@ function createCompanion() {
   companion.setIgnoreMouseEvents(true, { forward: true });
   companion.loadURL("nour://app/renderer/companion.html");
   companion.webContents.on("did-finish-load", sendLayout);
+  mac.setParent(companion);
   companion.once("ready-to-show", () => companion.showInactive());
   companion.on("closed", () => (companion = null));
 }
@@ -117,8 +119,10 @@ function refreshMenu() {
     { label: "Size", submenu: Object.keys(SIZES).map(k => ({ label: k[0].toUpperCase() + k.slice(1), type: "radio", checked: (s.sizeMode || "small") === k,
       click: () => { secrets.setSettings({ sizeMode: k }); relayout(); refreshMenu(); } })) },
     { label: "Wander around the desktop", type: "checkbox", checked: s.wander !== false, click: m => { secrets.setSettings({ wander: m.checked }); companion?.webContents.send("companion:command", "settings-changed"); } },
+    { label: "Walk to apps when opening them", type: "checkbox", checked: s.walkToApps !== false, click: m => secrets.setSettings({ walkToApps: m.checked }) },
     { label: "Come back home", click: () => { showCompanion(); companion?.webContents.send("companion:command", "home"); } },
-    { label: "Stop everything", click: () => companion?.webContents.send("companion:command", "stop") },
+    { label: "Stop everything", click: () => { mac.stop(); companion?.webContents.send("companion:command", "stop"); } },
+    { label: "Activity log…", click: () => shell.openPath(path.join(app.getPath("userData"), "nour-activity.jsonl")) },
     { type: "separator" },
     { label: "Listen for \"Nour\"", type: "checkbox", checked: s.listening, click: m => { secrets.setSettings({ listening: m.checked }); companion?.webContents.send("companion:command", m.checked ? "mic-on" : "mic-off"); refreshMenu(); } },
     { label: "Open at login", type: "checkbox", checked: login, click: m => { app.setLoginItemSettings({ openAtLogin: m.checked, openAsHidden: true }); refreshMenu(); } },
@@ -185,6 +189,19 @@ ipcMain.on("win:move", (_e, x, y) => {
   const b = companion.getBounds(); companion.setBounds(clampBounds({ ...b, x: Math.round(x), y: Math.round(y ?? b.y) }));
 });
 ipcMain.on("log", (_e, m) => console.log("[companion]", m));
+ipcMain.on("brain:stop", () => mac.stop());
+// opening an app: the monkey hops to its Dock icon and taps it; the launch waits for the tap (max 10 s)
+let walkSeq = 0;
+mac.setLaunchHooks(
+  (name, icon) => new Promise(resolve => {
+    if (!companion || !companion.isVisible() || secrets.getSettings().walkToApps === false) return resolve();
+    const id = ++walkSeq; const done = (_e, rid) => { if (rid === id) { ipcMain.removeListener("companion:tapped", done); resolve(); } };
+    ipcMain.on("companion:tapped", done);
+    companion.webContents.send("companion:goto-app", { id, name, icon });
+  }),
+  (name, ok) => companion?.webContents.send("companion:app-opened", { name, ok }));
+if (!app.isPackaged && process.env.NOUR_TEST) global.__nourMac = mac;      // tests only (never in the shipped app)
+mac.onTimer(what => companion?.webContents.send("companion:timer", what));
 
 // ------------------------------------------------------------------ lifecycle
 app.whenReady().then(async () => {

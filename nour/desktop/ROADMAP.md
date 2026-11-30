@@ -91,3 +91,32 @@ Status: Phase 1 and 3 done, Phase 4 started (Nov 30, 2026). Each phase ends with
 - "Come back home" and "go to the left" both reached their target.
 - The on-screen smoothness test (hops, look-around, jump, thinking) found no jumps.
 - Not yet run on a real Mac.
+
+## 7. Phase 2 (Mac control): status, v0.6.0
+
+**Decided:** the brain stays Claude and the voice stays ElevenLabs. Section 19 of the master prompt ("from scratch, no Claude") was overruled by the user.
+
+**Implemented** in `app/mac.js`: 20 fixed tools with checked inputs. No code written by the AI is ever run.
+
+| Area | Tools |
+|---|---|
+| Apps | `open_app` (checked by looking at the running apps), `quit_app` (asks first), `list_open_apps`, `switch_to_app`, `window_action` (minimize, hide, fullscreen, zoom) |
+| Files (home folder only; `~/Library` and hidden folders are off-limits; symlinks are resolved) | `find_files` (Spotlight), `open_file`, `read_document` (PDF via PDFKit; Word, RTF and HTML via textutil), `create_folder`, `move_file` and `copy_file` (never overwrite), `move_to_trash` (asks first, can be restored), `organize_folder` (asks first, keeps an undo list), `find_duplicates` (report only) |
+| Time | `create_reminder` (read back to check; also used for alarms), `list_reminders`, `create_event` (read back to check), `list_events`, `set_timer` |
+| Media | `spotify` |
+| Screen | `describe_screen` (asks first; the screenshot goes to Claude and is not saved) |
+
+- **Dock walk:** the Dock icon's position comes from System Events (Accessibility). Nour hops there with long leaps and taps the icon (new `tapping` animation); the app launches on the tap. Once the launch is confirmed he celebrates, then hops home. Without permission he taps in place.
+- **Safety:** an activity log (`nour-activity.jsonl`), "Stop everything" (stops tools in the middle of a task), and native confirmation dialogs that the AI cannot click.
+- **New animations:** tapping and pointing.
+
+**Tests on Linux, with macOS commands faked:**
+- 27/27 tool tests passed;
+- a multi-step request went through the real brain loop against a stand-in Claude server;
+- the Dock walk test reached the icon exactly, launched on the tap and returned home exactly;
+- the sprite seam, identity and on-screen jump checks all passed;
+- a smoke test of the packaged app caught and fixed one bug: `mac.js` was missing from the package.
+
+**Not yet tested on a real Mac:** the AppleScript calls for Reminders, Calendar, Spotify, System Events and the Dock.
+
+**Not yet built:** WhatsApp, email, notification summary, clicking or typing inside other apps, recurring reminders, the memory database, operating modes, the daily briefing.

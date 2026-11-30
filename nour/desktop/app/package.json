@@ -1,7 +1,7 @@
 {
   "name": "nour",
   "productName": "Nour",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Nour AI: your animated monkey assistant on the desktop",
   "main": "main.js",
   "private": true,
@@ -27,6 +27,7 @@
       "preload.js",
       "brain.js",
       "secrets.js",
+      "mac.js",
       "renderer/**",
       "!renderer/src/**",
       "assets/**",

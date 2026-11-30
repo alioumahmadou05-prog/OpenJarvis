@@ -7,12 +7,13 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { getSecret, getSettings } = require("./secrets");
+const mac = require("./mac");
 
 const MODEL = "claude-haiku-5-5";
 // USD per million tokens for claude-haiku-5-5 (Anthropic pricing table, Nov 2026; prompts up to 100K tokens).
 // Kept here so they are easy to update if Anthropic changes its prices.
 const PRICE = { input: 0.10, output: 0.50, cacheWrite: 0.125, cacheRead: 0.01 };
-const MAX_STEPS = 6;          // tool steps per request (protects the budget)
+const MAX_STEPS = 10;         // tool steps per request (multi-step tasks; still protects the budget)
 const HISTORY_TURNS = 8;
 
 // ------------------------------------------------------------------ budget
@@ -33,9 +34,9 @@ function addCost(usage) {
 // ------------------------------------------------------------------ Mac hands
 const run = (cmd, args, timeout = 8000) => new Promise(res => execFile(cmd, args, { timeout }, (err, out, errOut) => res({ ok: !err, out: (out || "").trim(), err: (errOut || err?.message || "").trim() })));
 
-const TOOLS = [
-  { name: "open_app", description: "Open (or bring to the front) an application on the user's Mac, e.g. WhatsApp, Safari, Notes, Spotify, Calculator, Mail.",
-    input_schema: { type: "object", properties: { name: { type: "string", description: "Application name as it appears in /Applications" } }, required: ["name"], additionalProperties: false } },
+const BASE_TOOLS = [
+  { name: "describe_screen", description: "Take a screenshot of the user's screen and look at it (asks the user first). Use when they ask what's on screen or to explain an error they see.",
+    input_schema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "open_website", description: "Open a web page in the user's default browser.",
     input_schema: { type: "object", properties: { url: { type: "string", description: "Full http(s) URL" } }, required: ["url"], additionalProperties: false } },
   { name: "set_volume", description: "Set the Mac's output volume.",
@@ -43,14 +44,21 @@ const TOOLS = [
   { name: "mac_status", description: "Get the current date and time, battery level and free disk space of the user's Mac.",
     input_schema: { type: "object", properties: {}, additionalProperties: false } },
 ];
+const TOOLS = [...BASE_TOOLS, ...mac.schemas()];
 
 async function runTool(name, input) {
+  const m = await mac.runTool(name, input);
+  if (m !== null) return m;
   try {
-    if (name === "open_app") {
-      const appName = String(input.name || "").replace(/[^\p{L}\p{N} .&'()-]/gu, "").trim();
-      if (!appName) return "No app name given.";
-      const r = await run("open", ["-a", appName]);
-      return r.ok ? `Opened ${appName}.` : `Could not open "${appName}": ${r.err || "not installed?"}`;
+    if (name === "describe_screen") {
+      const { dialog } = require("electron");
+      const ok = (await dialog.showMessageBox({ type: "question", buttons: ["Allow", "Cancel"], defaultId: 1, cancelId: 1, title: "Nour",
+        message: "Let Nour look at your screen?", detail: "A screenshot is sent to Claude (Anthropic) to describe it. It is not saved." })).response === 0;
+      if (!ok) return "The user declined the screenshot.";
+      const shot = await mac.screenshot();
+      if (!shot.file) return shot.text;
+      const data = fs.readFileSync(shot.file).toString("base64"); fs.rmSync(shot.file, { force: true });
+      return [{ type: "image", source: { type: "base64", media_type: "image/png", data } }, { type: "text", text: "This is the user's screen right now." }];
     }
     if (name === "open_website") {
       const url = String(input.url || "");
@@ -77,7 +85,11 @@ const SYSTEM = () => `You are Nour, the user's personal AI assistant living on t
 Voice & personality: a young man in his late teens: relaxed, confident, charismatic, intelligent, playful and subtly funny. Talk like a sharp friend, not a butler.
 Your replies are spoken aloud: keep them short and natural (one to three sentences), no markdown, no lists, no emojis.
 Reply in the language the user speaks (English or French, natural everyday French with "tu"); never mix languages.
-You can act on the user's Mac with your tools. Use them when asked; say briefly what you did. If you can't do something yet (WhatsApp messages, calls, the LMS, OpenERP), say it is coming soon.
+Now it is ${new Date().toLocaleString("en-GB", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}, time zone ${Intl.DateTimeFormat().resolvedOptions().timeZone}. Give tools local times as YYYY-MM-DDTHH:MM.
+You act on the user's Mac only through your tools. For multi-step requests, do the steps one by one, then give one short summary.
+Only say something was done if the tool result says so; if a tool says "couldn't" or asks for a permission, tell the user exactly that. If a date or time is ambiguous (e.g. "Friday" when it could be this week or next), ask before creating the event.
+Alarms ("wake me up at 6") are reminders with an alert, not Clock-app alarms; say so the first time. Deleting means moving to the Trash, and the user is asked to confirm in a dialog.
+Not available yet (say "coming soon" if asked): WhatsApp, email, notifications summary, calls, the LMS, OpenERP, clicking or typing inside other apps.
 Never invent facts. The user's name: ${getSettings().userName || "unknown"}.`;
 
 let history = [];
@@ -89,6 +101,7 @@ async function ask(text, onState = () => {}) {
   const b0 = budget();
   if (b0.spent >= cap) return { reply: `My budget of ${cap} dollars is used up, so I've stopped using Claude to protect your money.`, budget: b0 };
 
+  mac.resume();
   const client = new Anthropic({ apiKey: key });
   const messages = [...history, { role: "user", content: text }];
   let reply = "", b = b0;
@@ -108,7 +121,7 @@ async function ask(text, onState = () => {}) {
         messages.push({ role: "assistant", content: response.content });
         onState("working");
         const results = [];
-        for (const t of toolUses) results.push({ type: "tool_result", tool_use_id: t.id, content: await runTool(t.name, t.input || {}) });
+        for (const t of toolUses) { const out = await runTool(t.name, t.input || {}); onState("thinking"); results.push({ type: "tool_result", tool_use_id: t.id, content: out }); }
         messages.push({ role: "user", content: results });
         onState("thinking");
         continue;
@@ -194,4 +207,4 @@ async function transcribe(wav) {
   return ((await r.json()).text || "").trim();
 }
 
-module.exports = { ask, speech, transcribe, budget, MODEL, PRICE, runTool, TOOLS, elevenVoices, pickVoice, EL_MODELS };
+module.exports = { mac, ask, speech, transcribe, budget, MODEL, PRICE, runTool, TOOLS, elevenVoices, pickVoice, EL_MODELS };
