@@ -29,10 +29,11 @@ def opt(name, default=None):
 OUT = opt("--out", os.path.join(ROOT, "build/blender/body"))
 SAMPLES = int(opt("--samples", "24"))
 ONLY = set(opt("--clips", "").split(",")) - {""}
-W, H = 360, 436                    # same frame size as the browser renderer (760 SVG units wide)
+W = int(opt("--width", "360"))      # 360 = the sprite frames (760 SVG units wide); larger for films
+H = round(W * 920 / 760)
 meta = json.load(open(os.path.join(LAY, "layers.json")))
 PIV = meta["pivots"]
-POSES = json.load(open(os.path.join(ROOT, "build/blender/poses.json")))
+POSES = json.load(open(opt("--poses", os.path.join(ROOT, "build/blender/poses.json"))))
 
 # SVG units → Blender: 1 unit = 0.01, y up.  (px in the layer canvas = svg - viewBox origin)
 VX, VY = meta["canvas"]["viewBox"][:2]
@@ -150,8 +151,8 @@ def weights_for(l, P):
     if n in ("legL", "legR"):
         g = LEG[n[-1]]
         d = [seg_dist(P, g["hip"], g["knee"]), seg_dist(P, g["knee"], g["ankle"]), seg_dist(P, g["ankle"], g["toe"])]
-        d[2] = np.where(y > g["ankle"][1] - 6, d[2] * 0.35, d[2])  # the whole foot pad belongs to the foot
-        inv = [1.0 / (di ** 4 + 40.0) for di in d]; tot = sum(inv)
+        d[2] = np.where(y > g["ankle"][1] + 4, d[2] * 0.5, d[2])   # the foot pad belongs to the foot
+        inv = [1.0 / (di ** 2.5 + 30.0) for di in d]; tot = sum(inv)  # soft blend across knee and ankle (no folds)
         pin = smoothstep(g["hip"][1] + 34, g["hip"][1] + 6, y)     # the hip line stays sewn to the body (no gap, no crossing)
         return {f"thigh{n[-1]}": (1 - pin) * inv[0] / tot, f"shin{n[-1]}": (1 - pin) * inv[1] / tot, f"foot{n[-1]}": (1 - pin) * inv[2] / tot, "rig": pin}
     if n == "torso":
@@ -216,10 +217,15 @@ def rot(p, c, deg):
 def leg_ik(s, F, fwd, inv):
     """2-bone IK: the foot follows the leg swing, but never sinks below the floor; then the knee bends"""
     g = LEG[s]; Hh, K, A = map(np.array, (g["hip"], g["knee"], g["ankle"]))
-    lr = F[f"leg{s}.r"]
-    want = fwd(rot(A, Hh, lr)); floor = A[1]
-    planted = float(np.clip((want[1] - (floor - 8)) / 8, 0, 1)); planted = planted * planted * (3 - 2 * planted)
-    T = inv(np.array([want[0], min(want[1], floor)]))
+    lr = F.get(f"leg{s}.r", 0.0)
+    if f"foot{s}.wx" in F:      # walk cycles: the foot is placed directly on the floor (offset from its rest spot), lift up
+        wx, lift = F[f"foot{s}.wx"], max(0.0, F.get(f"foot{s}.lift", 0.0))
+        T = inv(np.array([A[0] + wx, A[1] - lift]))
+        planted = float(np.clip(1 - lift / 8, 0, 1)); lr = F.get(f"foot{s}.r", 0.0)
+    else:
+        want = fwd(rot(A, Hh, lr)); floor = A[1]
+        planted = float(np.clip((want[1] - (floor - 8)) / 8, 0, 1)); planted = planted * planted * (3 - 2 * planted)
+        T = inv(np.array([want[0], min(want[1], floor)]))
     L1, L2 = np.linalg.norm(K - Hh), np.linalg.norm(A - K)
     d = np.clip(np.linalg.norm(T - Hh), abs(L1 - L2) + 0.01, L1 + L2 - 0.01)
     base = math.atan2(T[1] - Hh[1], T[0] - Hh[0])
@@ -235,7 +241,7 @@ def leg_ik(s, F, fwd, inv):
     t2 = (ang(Kp, Tp) - ang(K, A)) - t1
     t1, t2 = (t1 + 180) % 360 - 180, (t2 + 180) % 360 - 180
     foot_total = (1 - planted) * lr + planted * (-F["rig.r"])
-    return t1, t2, foot_total - (t1 + t2)
+    return t1, t2, 0.55 * (foot_total - (t1 + t2))   # the foot keeps most of its floor angle; a full counter-turn folds the ankle
 
 PB = arm.pose.bones
 for pb in PB: pb.rotation_mode = "XYZ"
@@ -257,7 +263,7 @@ def pose(F):
         t1, t2, t3 = leg_ik(s, F, fwd, inv); setb(f"thigh{s}", t1); setb(f"shin{s}", t2); setb(f"foot{s}", t3)
         up, fo = g(f"arm{s}.up"), g(f"arm{s}.fo"); setb(f"up{s}", up); setb(f"fore{s}", fo)
         A, A2 = up + fo, g(f"arm{s}.A2", up + fo)                     # hand trails the forearm a little
-        setb(f"hand{s}", max(-22, min(22, 0.45 * (A2 - A))))
+        setb(f"hand{s}", max(-22, min(22, 0.45 * (A2 - A))) + g(f"hand{s}.r"))   # trailing hand + explicit wrist motion
     for name, s in [("clip", "L"), ("watch", "L"), ("mug", "R"), ("phone", "R"), ("thumb", "R"), ("pen", "R")]:
         setb(name, -(g(f"arm{s}.up") + g(f"arm{s}.fo")) + g(f"prop.{name}"))
     lift = max(0.0, -g("rig.y")); k = 1 - lift / 320
