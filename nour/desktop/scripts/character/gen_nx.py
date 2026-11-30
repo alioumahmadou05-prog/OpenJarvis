@@ -2,9 +2,11 @@
 import json, sys, math
 from arms import arm_markup, ARM_CSS, all_pose_css
 
-T = json.load(open("monkey-trace2.json"))
+import os
+SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "character", "source")
+T = json.load(open(os.environ.get("NOUR_TRACE", os.path.join(SRC, "nour-trace.json"))))   # traced from nour-original.png
 BB = T["bbox"]
-out_path = sys.argv[1]
+out_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "renderer", "character", "nour-nx.ts")
 
 # pivots in full-image coordinates
 PIV = {"head": (611, 702), "armL": (445, 790), "armR": (764, 790), "legL": (552, 936), "legR": (700, 936),

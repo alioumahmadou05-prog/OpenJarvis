@@ -6,7 +6,7 @@ from collections import deque
 from parts import part_masks, OX, OY
 
 import os
-src = np.array(Image.open(os.environ.get("NOUR_REF", "monkey-ref.png")).convert("RGB")).astype(float)
+src = np.array(Image.open(os.environ.get("NOUR_REF", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "character", "source", "nour-original-shirt-cleared.png"))).convert("RGB")).astype(float)
 H, W = src.shape[:2]
 
 def flood_bg(img):

@@ -2,6 +2,9 @@
 
 Nour is a voice-first personal assistant for macOS, starting with an Intel MacBook Pro 2020 with 16 GB of RAM. It uses Claude as its main brain and a local Qwen3 4B as a free backup. It has a floating animated cat, local voice, memory, Mac control and secretary features. It is built in phases, and each phase is tested before the next one starts.
 
+
+**Plan:** see [ROADMAP.md](ROADMAP.md). The original character artwork lives in `assets/character/source/`.
+
 ## Status
 
 | Phase | What | Status |
@@ -90,6 +93,7 @@ node scripts/blender/dump_poses.cjs
 python scripts/blender/rig_render.py      # Blender's Python (bpy)
 node scripts/sprites/render.cjs --blender
 python3 scripts/sprites/check_seams.py
+python3 scripts/character/check_identity.py   # shirt says exactly NxxR, look unchanged
 node scripts/build-preview.mjs
 ```
 

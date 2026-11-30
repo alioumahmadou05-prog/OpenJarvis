@@ -1,0 +1,75 @@
+# Nour AI: desktop companion roadmap
+
+Status as of Phase 1 (Nov 2026). Each phase ends with a working, tested build and a list of what is still missing. Nothing below is marked done unless it was implemented and tested.
+
+## 1. What exists today (Phase 1 inspection)
+
+| Part | Where | What it does | State |
+|---|---|---|---|
+| Character source | `assets/character/source/` | the user's original monkey (`nour-original.png`), the same picture with the old shirt text cleared, and its vector trace (`nour-trace.json`) | **Saved in Phase 1.** Until now these existed only in a temporary folder. |
+| Character rig (vector) | `scripts/character/*.py` → `src/renderer/character/nour-nx.ts` | traced parts (head, torso, legs, tail, glasses, face shapes, props) plus vector arms with elbows; the shirt text is real text that says exactly "NxxR" | Regenerates byte-for-byte from the saved source (verified). |
+| Identity guard | `scripts/character/check_identity.py` | fails if the shirt text is not exactly "NxxR", or if the shipped monkey's shape or colours drift from `assets/character/identity-baseline.png` | New in Phase 1; tested both passing and failing. |
+| Blender rig | `scripts/blender/` | 40 layers, armature (bending torso, neck, head with glasses, 7-bone tail, leg IK, arm with hand), renders all clips with Blender 4.5 | Working; 1,421 frames. |
+| Animation data | `scripts/sprites/poses.js` | 23 states plus a speaking variant; generated transitions | Working; seam check passes. |
+| Playback engine | `src/renderer/sprite/nour-sprite.ts` | 60 Hz canvas, cross-dissolve, frame-accurate hand-overs, lazy sheet loading, lip sync | Working; no on-screen jumps in tests. |
+| Voice (free) | `src/renderer/voice/nour-voice.ts` | macOS system voice, word timing for lip sync | Working. |
+| Desktop app | `app/` (Electron 45) | transparent, always-on-top window (260×316 px), menu-bar icon, ⌥Space, drag, click-through, Settings, keys in Keychain | Working (v0.4.0); tested on Linux only, **not yet on a real Mac**. |
+| Wake word | `app/renderer/companion.js` + `asr-worker.js` | always-on listening for "Nour" / "Hey Nour", offline, using the Whisper base model in a worker | Working in tests with recorded speech. |
+| Brain | `app/brain.js` | Claude API (the user's own key), tools: open app, open website, set volume, Mac status; $5 spending cap | Working against a test server; not tried with the real key here. |
+| Realistic voice | `app/brain.js` | ElevenLabs (the user's key), OpenAI as backup | Working against a test server. |
+| Python side | `src/openjarvis/nxxr/` | OpenJarvis companion hub (WebSocket, `/say`, `/ask`, `/state`) | 29 tests pass. Not used by the Mac app yet. |
+
+**Not built yet:** walking across the desktop, Dock or app-icon interaction, size modes, memory and database, task planner, email, WhatsApp, reminders, calendar, files, daily briefing, activity log, emergency stop.
+
+## 2. Things you need to decide (they change the plan)
+
+1. **"From scratch" brain versus the Claude API.** Part 9 says no external AI APIs and no downloaded model weights unless you approve them. Today Nour depends on things you chose earlier:
+   - **Claude** (your paid key) is the brain;
+   - **ElevenLabs** (your paid key) is the voice;
+   - **Whisper base** (a downloaded pretrained model) hears the wake word.
+
+   A small model trained from scratch cannot plan "check my emails, summarise WhatsApp, set reminders". It could only do fixed commands. **Proposal:** keep Claude, ElevenLabs and Whisper, shown clearly in Settings as optional, switchable integrations that are listed and never hidden. As a second step, replace Whisper with Apple's built-in speech recognition, which needs no downloaded model. Nothing new gets enabled without your yes.
+2. **Side-view drawings.** Your artwork is one front view. Walking left and right properly, turning and sitting need the monkey drawn from the side, in the same style. Mirroring the front view is not allowed because it would turn "NxxR" backwards. Options:
+   - you provide side and back drawings;
+   - I draw side-view parts that match your style, and you approve them before anything ships.
+3. **Gmail** needs a free Google Cloud "OAuth client" created in your Google account (about 10 minutes, I will guide you). Gmail sign-in then happens in your browser; Nour never sees your password.
+
+## 3. What macOS and WhatsApp allow (honest limits)
+
+| Wish | What is possible | Plan |
+|---|---|---|
+| Open apps ("open Spotify") | Fully supported (Launch Services: `open -a`, `NSWorkspace`) | Launch, then verify the app is actually running before saying so. |
+| Walk to the Dock icon | Dock icon positions can be read with the Accessibility API, **only after you grant permission** | Ask for Accessibility once; without it, Nour opens the app from where it stands. |
+| WhatsApp, personal account | **No official API** for personal accounts. (The WhatsApp Business Platform is for business numbers only.) | Official deep links (`whatsapp://send?phone=…&text=…`) open the right chat with the message typed; you press Send. Reading or summarising messages would need screen reading of WhatsApp Desktop through Accessibility. It works but breaks when WhatsApp changes its layout, so it would be marked as experimental and only run with your permission. |
+| "What did I miss?" across all apps | macOS gives apps **no access** to other apps' notifications or to notification history | Nour summarises only what it can really read: Gmail, Calendar, Reminders, its own alerts, and WhatsApp unread counts if screen reading is allowed. It will say what it cannot see. |
+| Alarms in the Clock app | **No public API** for Clock alarms on macOS | Alarms become Reminders or Calendar events with an alert (these ring even if Nour is closed), or Nour's own alarm. Every one is read back to verify it. |
+| Reminders and Calendar | Supported (EventKit / AppleScript), with your permission | Create, edit, cancel and read back. |
+| Files, PDFs, Word | Supported inside folders you allow | Search with Spotlight (`mdfind`); never delete without confirmation (Trash only). |
+| Gmail | Supported (official API plus OAuth) | Read, summarise, search, draft. Send only after you confirm. |
+
+## 4. Animation library: requested versus existing
+
+**Existing (23):** idle (with breathing), listening, thinking, speaking, working, waiting, sleeping, waking, walking, running, jumping, landing, dancing, waving, celebrating, confused, surprised, sad, angry, error, success, greeting, translating.
+
+**Missing (14):**
+- **Front-view art is enough for:** blinking (the eyes exist under the glasses, so Nour can lift his glasses, blink and put them back), looking around, smiling, laughing, pointing, touching or tapping, opening an app, reacting to an app opening, carrying a small object, returning to idle.
+- **Needs side-view art (decision 2):** turning, sitting, standing up, walking toward an app, walking back.
+
+**Fingers:** the original hands are mittens with creases, with no separate fingers. Separate fingers would be a change to the design.
+
+## 5. Phases
+
+| # | Phase | Delivers | Test that proves it |
+|---|---|---|---|
+| 1 | Inspection and preserving the character | this plan; original art saved in the project; identity guard | **Done:** exact regeneration, guard passes and catches a wrong shirt |
+| 2 | Animation library | the 14 missing animations (side-view ones after decision 2); blink with glasses lift; walk cycle with measured stride | seam check, identity check, on-screen jump test |
+| 3 | Small floating mascot | 15–20 % of screen height by default; compact, normal and large sizes; resize; remembered size and position per display; never over the menu bar or Dock | window size measured on 1440×900, 1680×1050 and 2560×1440 screens |
+| 4 | Walking on the desktop and app interaction | window moves along the bottom edge in step with the walk cycle (no foot sliding); screen-edge, Dock and multi-display awareness; walk to a Dock icon, tap it, launch, check it opened, react, walk back | stride against window speed; Dock positions with Accessibility on and off |
+| 5 | Voice | "Nour" / "Hey Nour"; interrupt by speaking; continuous conversation; English and French with one voice identity | recorded-speech tests in both languages |
+| 6 | Mac control | app and file launching with verification, Spotify and YouTube controls, volume, Safari search | each command verified on the Mac |
+| 7 | Messages | Gmail (OAuth), WhatsApp drafts and deep links (experimental reading), notification summary limited to real sources | test account; nothing sent without confirmation |
+| 8 | Time | reminders, recurring reminders, calendar events, alarms (as reminders or events), timers; local timezone; read back | create, read back, cancel |
+| 9 | Planner and memory | SQLite memory (you can see and delete it); multi-step planner with permission checks, retries, verification and activity history; daily briefing | scripted multi-step requests; failures reported as failures |
+| 10 | Hardening | integration, CPU and memory, security review, emergency stop, activity log | about 1 % CPU when idle on an Intel Mac; no microphone use while paused |
+
+**Always:** the shirt says exactly "NxxR" (checked by `check_identity.py`); one monkey only, with no sprite sheets or grids on screen; nothing is sent, deleted or bought without your confirmation; keys stay in the Keychain; Blender is never needed at runtime.
