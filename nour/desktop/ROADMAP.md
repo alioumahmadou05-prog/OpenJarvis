@@ -161,3 +161,16 @@ Status: Phase 1 and 3 done, Phase 4 started (Nov 30, 2026). Each phase ends with
 **Bugs caught by the tests:** iMessage dates overflowed JavaScript numbers (fixed: converted in SQL); PDF creation loaded an inline web address (fixed: temporary file).
 
 **Totals:** 99 tests passed (27 + 44 + 28); the packaged app starts.
+
+## 10. v0.9.0: new animations and animations on command
+
+- **New animations (Blender):**
+  - blinking: pushes his sunglasses up, his real eyes show, blinks twice with a new eyelid layer, puts them back;
+  - laughing;
+  - smiling, with a glint on the glasses;
+  - carrying his mug.
+
+  Every gesture stays clear of the NxxR letters. 32 animations in total.
+- **On command:** short spoken orders in English or French ("Nour jump", "Nour walk left", "go to the middle", "Nour saute"…) run instantly without calling Claude. Longer requests go to Claude, which has the `animate` and `move_on_screen` tools. Orders he can't do yet (sit, turn around) get an honest answer.
+- **Engine bug fixed:** a negative time step at start or resume could ask for frame −1 and throw (it was already in earlier versions). It was caught by a new error log, `nour-errors.log`.
+- **Tests:** 21/21 command checks passed in the real app; seam, identity and on-screen jump checks all passed; three clean packaged starts.

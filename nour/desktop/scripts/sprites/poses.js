@@ -245,6 +245,39 @@ const SEQ = {
       armR: { up: R.up * p, fo: R.fo * p }, armL: { up: -6 * p, fo: 0 }, show: { bRaise: p * 0.6, mcover: p, mSmile: p } };
   } },
 
+  // one-shot: pushes the sunglasses up onto his forehead, shows his eyes, blinks twice, puts them back
+  blinking: { frames: 60, fps: 24, loop: false, oneShot: true, next: "idle", noIn: true, pose(t) {
+    const up = seg(t, 0.04, 0.24) * (1 - seg(t, 0.76, 0.94));
+    const blink = (a) => { const k = (t - a) / 0.06; return k > 0 && k < 1 ? 1 : 0; };
+    const R = ik("R", [842, 705]);                                   // a little "ta-da" gesture beside the face, clear of the NxxR letters
+    const hand = seg(t, 0, 0.18) * (1 - seg(t, 0.24, 0.4)) + seg(t, 0.66, 0.78) * (1 - seg(t, 0.86, 0.98));
+    return { glasses: { y: -78 * up, r: -3 * up }, head: { r: 2 * up, y: -2 * up }, armR: { up: R.up * hand, fo: R.fo * hand },
+      show: { eyesClosed: Math.max(blink(0.38), blink(0.52)), mcover: up, mSmile: up * 0.9, bRaise: up * 0.5 }, tail: { r: 6 * sin(TAU * t) * (1 - seg(t, 0.8, 0.96)) } };
+  } },
+
+  // one-shot: a big laugh: head tips back, shoulders bounce, hands on the belly, tail wags
+  laughing: { frames: 56, fps: 24, loop: false, oneShot: true, next: "idle", noIn: true, pose(t) {
+    const env = seg(t, 0, 0.14) * (1 - seg(t, 0.76, 0.95)), shake = env * sin(TAU * 6 * t);
+    const L = ik("L", [492, 912]), R = ik("R", [732, 912]);         // hands on his sides, below and outside the NxxR letters
+    return { rig: { y: 3 * abs(shake) - 2 * env, sy: 1 - 0.015 * abs(shake) }, torso: { r: 1.5 * shake }, head: { y: -6 * env + 2 * abs(shake), r: -6 * env + 2 * shake },
+      armL: { up: L.up * env, fo: L.fo * env }, armR: { up: R.up * env, fo: R.fo * env }, tail: { r: 14 * shake }, glasses: { y: -2 * abs(shake) },
+      show: { mcover: env, mSmile: env, bRaise: env * 0.7 } };
+  } },
+
+  // one-shot: a warm smile with a little shoulder shrug and a glint on the glasses
+  smiling: { frames: 44, fps: 24, loop: false, oneShot: true, next: "idle", noIn: true, pose(t) {
+    const s = seg(t, 0, 0.2) * (1 - seg(t, 0.78, 0.98)), shrug = s * pulse((t - 0.2) / 0.3, 1);
+    return { rig: { y: -2 * shrug }, head: { r: 4 * s, y: -2 * shrug }, armL: { up: -5 * shrug, fo: 0 }, armR: { up: 5 * shrug, fo: 0 }, tail: { r: 8 * s },
+      glint: glintAt(t, 0.32), show: { mcover: s, mSmile: s } };
+  } },
+
+  // loop: carries his mug at his side (props stay clear of the NxxR letters), gentle bob and sip-look
+  carrying: { frames: 48, fps: 24, loop: true, exitCount: 4, pose(t) {
+    const p = TAU * t, R = ik("R", [812, 880 + 4 * sin(2 * p)]);
+    return { rig: { y: 2 * sin(2 * p), ...breathe(p) }, head: { x: 3 * sin(p), r: 3 * sin(p) }, armR: R, armL: { up: 4 * sin(p), fo: 0 },
+      tail: { r: 8 * sin(p - 0.8) }, show: { mug: 1 }, prop: { mug: 0 } };
+  } },
+
   // one-shot: stops and looks around (left, right, a little up), curious brows, then back to neutral
   looking: { frames: 72, fps: 24, loop: false, oneShot: true, next: "idle", noIn: true, pose(t) {
     const env = seg(t, 0, 0.12) * (1 - seg(t, 0.86, 1));
@@ -296,7 +329,7 @@ const SEQ = {
 };
 
 // ---------------------------------------------------------------- flat, blendable poses
-const OVERLAYS = ["mcover", "mOpen", "mSmile", "mFrown", "mFlat", "mO", "bWorry", "bAngry", "bRaise", "flush", "sweat", "tear",
+const OVERLAYS = ["eyesClosed", "mcover", "mOpen", "mSmile", "mFrown", "mFlat", "mO", "bWorry", "bAngry", "bRaise", "flush", "sweat", "tear",
   "zzz", "waves", "thought", "bulb", "qmarks", "sparkles", "notes", "steam", "bubbles", "dots3", "burst", "dust", "portal", "laptop", "book", "cloth", "mug", "phone", "thumb", "pen", "clip", "watch"];
 const PARTS = { rig: ["x", "y", "r", "sx", "sy"], torso: ["sy", "r"], head: ["x", "y", "r"], tail: ["r"], legL: ["r"], legR: ["r"], glasses: ["x", "y", "r"] };
 const DEFAULT = k => (/\.(sx|sy|s)$/.test(k) ? 1 : 0);

@@ -21,6 +21,12 @@ const html = `<!doctype html><html><head><style>html,body{margin:0;background:tr
     const el = document.querySelector("nour-nx"), R = el.shadowRoot;
     const st = document.createElement("style"); st.textContent = "*{animation:none!important;transition:none!important}.aura{opacity:0!important}"; R.append(st);
     NX.renderClipFrame(el, { state: "idle", kind: "loop" }, 0);
+    // closed eyelids for the blink (drawn here in the character's own colours; the eyes sit under the sunglasses
+    // at (541,567) and (683,567)): skin over each eye + a soft dark lid line
+    const NS = "http://www.w3.org/2000/svg", lids = document.createElementNS(NS, "g");
+    lids.setAttribute("class", "x eyesClosed");
+    lids.innerHTML = [541, 683].map(cx => `<ellipse cx="${cx}" cy="567" rx="15" ry="19" fill="#f8b682"/><path d="M${cx - 14} 566 Q ${cx} 577 ${cx + 14} 566" fill="none" stroke="#0b0806" stroke-width="4.5" stroke-linecap="round"/>`).join("");
+    const eyesG = R.querySelector(".head .eyes"); eyesG.after(lids);
     const L = [], cls = e => (e.getAttribute("class") || "").split(/\s+/);
     const add = (name, els, parent, extra = {}) => { els.forEach(e => e.setAttribute("data-lay", name)); L.push({ name, parent, ...extra }); };
     for (const c of R.querySelector(".rig").children) {
@@ -30,14 +36,14 @@ const html = `<!doctype html><html><head><style>html,body{margin:0;background:tr
       if (k.includes("tail") || k.includes("legL") || k.includes("legR")) add(k[0], [c], k[0], { deform: true });
       else if (k.includes("torso") || k.includes("teL") || k.includes("teR")) { c.setAttribute("data-lay", "torso"); if (!L.find(l => l.name === "torso")) L.push({ name: "torso", parent: "torso", deform: true }); }
       else if (k.includes("head")) {
-        const base = [];
+        const base = [], first = L.length;                              // the head drawing goes under everything else on the head
         for (const h of c.children) {
           const hk = cls(h);
           if (hk.includes("glasses")) { add("glasses", [h], "glasses"); h.querySelector(".glint").setAttribute("data-lay", "_glint"); }
           else if (hk.includes("x")) { const nm = hk.find(x => !["x", "brow", "ln", "thick"].includes(x)); add(nm, [h], "head", { overlay: nm }); }
           else base.push(h);
         }
-        base.forEach(e => e.setAttribute("data-lay", "head")); L.splice(L.length - (L.length - L.findIndex(l => l.name === "glasses")), 0, { name: "head", parent: "head" });
+        base.forEach(e => e.setAttribute("data-lay", "head")); L.splice(first, 0, { name: "head", parent: "head" });
       } else if (k.includes("prop")) add(k[2], [c], "rig", { overlay: k[2] });
       else if (k.includes("armLF") || k.includes("armRF")) {
         const s = k.includes("armLF") ? "L" : "R"; let n = 0;

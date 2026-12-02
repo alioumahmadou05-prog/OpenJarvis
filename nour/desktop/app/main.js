@@ -202,7 +202,7 @@ ipcMain.on("win:move", (_e, x, y) => {
   if (!companion || dragTimer) return;
   const b = companion.getBounds(); companion.setBounds(clampBounds({ ...b, x: Math.round(x), y: Math.round(y ?? b.y) }));
 });
-ipcMain.on("log", (_e, m) => console.log("[companion]", m));
+ipcMain.on("log", (_e, m) => { console.log("[companion]", m); if (/^(page error|unhandled)/.test(String(m))) { try { fs.appendFileSync(path.join(app.getPath("userData"), "nour-errors.log"), `${new Date().toISOString()} ${String(m).slice(0, 2000)}\n`); } catch { /* ignore */ } } });
 ipcMain.on("brain:stop", () => mac.stop());
 // opening an app: the monkey hops to its Dock icon and taps it; the launch waits for the tap (max 10 s)
 let walkSeq = 0;
@@ -215,6 +215,16 @@ mac.setLaunchHooks(
   }),
   (name, ok) => companion?.webContents.send("companion:app-opened", { name, ok }));
 if (!app.isPackaged && process.env.NOUR_TEST) global.__nourMac = mac;      // tests only (never in the shipped app)
+// Claude can make the monkey act ("show me your happy dance") and move on screen
+const ANIMS = ["jumping", "dancing", "waving", "laughing", "smiling", "blinking", "celebrating", "thinking", "sleeping", "waking", "looking", "pointing", "surprised", "sad", "angry", "confused", "greeting", "landing", "tapping", "carrying", "working", "waiting", "running", "walking", "success", "error"];
+mac.extend([
+  ["animate", "Make your monkey body do an animation right now (when the user asks you to jump, dance, laugh, blink, wave…). You can't sit, turn around or fly: say so.",
+    { type: "object", properties: { name: { type: "string", enum: ANIMS } }, required: ["name"], additionalProperties: false },
+    async ({ name }) => { if (!companion || !ANIMS.includes(name)) return "I can't do that animation."; companion.webContents.send("companion:animate", { kind: "anim", name }); return `Doing it: ${name}.`; }],
+  ["move_on_screen", "Move your monkey across the user's desktop: left edge, right edge, middle, or home (where the user put you).",
+    { type: "object", properties: { where: { type: "string", enum: ["left", "right", "middle", "home"] } }, required: ["where"], additionalProperties: false },
+    async ({ where }) => { if (!companion) return "I'm hidden right now."; companion.webContents.send("companion:animate", { kind: "move", name: where }); return `Hopping ${where}.`; }],
+]);
 mac.onTimer(what => companion?.webContents.send("companion:timer", what));
 
 // ------------------------------------------------------------------ lifecycle

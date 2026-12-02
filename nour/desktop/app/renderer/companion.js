@@ -185,15 +185,58 @@ async function backHomeAfterApp() {
 async function goHome() { const g = await window.nour.geometry(); if (g) return walkTo(g.home.x); }
 async function goEdge(side) { const g = await window.nour.geometry(); if (g) return walkTo(side < 0 ? g.workArea.x : g.workArea.x + g.workArea.width - g.bounds.width); }
 // spoken movement commands, handled locally (instant, no Claude call), English and French
-const MOVES = [
-  [/\b(go|move|walk|hop)\b.*\bleft\b|\b(va|vas|aller)\b.*\bgauche\b/i, () => goEdge(-1), "On my way left."],
-  [/\b(go|move|walk|hop)\b.*\bright\b|\b(va|vas|aller)\b.*\bdroite\b/i, () => goEdge(1), "Heading right."],
-  [/\b(come (back|here)|go (back )?home|back to your (place|spot))\b|\b(reviens|viens ici|retourne)\b/i, () => goHome(), "Coming back."],
-  [/\blook around\b|\bregarde autour\b/i, () => { setState("looking"); }, "Let me see…"],
+// ------------------------------------------------------------------ "Nour, jump!": animations and moves on command
+// Short orders are handled here, instantly and without Claude (EN + FR). Longer requests go to Claude, which has the
+// same abilities as tools ("animate", "move_on_screen").
+async function goMiddle() { const g = await window.nour.geometry(); if (g) return walkTo(g.workArea.x + (g.workArea.width - g.bounds.width) / 2); }
+const MOVE_TO = { left: () => goEdge(-1), right: () => goEdge(1), middle: () => goMiddle(), home: () => goHome() };
+const HOLD = { dancing: 5000, thinking: 4000, running: 4000, walking: 4000, working: 5000, waiting: 5000, carrying: 6000, sad: 4000, angry: 4000, confused: 4000, listening: 4000, speaking: 3000, translating: 4000 };
+const ACTIONS = ["jumping", "dancing", "waving", "laughing", "smiling", "blinking", "celebrating", "thinking", "sleeping", "waking", "looking", "pointing", "surprised", "sad", "angry",
+  "confused", "greeting", "landing", "tapping", "carrying", "working", "waiting", "running", "walking", "success", "error"];
+let holdT = 0;
+function perform(state) {
+  if (!ACTIONS.includes(state)) return false;
+  stopTravel(); nour.wake(); clearTimeout(holdT); setState(state);
+  if (HOLD[state]) holdT = setTimeout(() => { if (nour.state === state) setState("idle"); }, HOLD[state]);
+  return true;
+}
+// any unexpected error is written to Nour's log with where it happened (helps fixing things on the user's Mac)
+window.addEventListener("error", e => window.nour.log(`page error: ${e.message} @ ${e.filename}:${e.lineno}`));
+window.addEventListener("unhandledrejection", e => window.nour.log(`unhandled: ${e.reason?.stack || e.reason}`));
+window.nour.onAnimate(({ kind, name }) => { if (kind === "move") MOVE_TO[name]?.(); else perform(name); });
+const ACT_WORDS = [
+  [/^(jump|saute|sautes|hop)$/, "jumping"], [/^(dance|danse|danses|dance for me|do a dance|fais une danse)$/, "dancing"],
+  [/^(wave|salue|say hi|dis bonjour|coucou|wave at me|fais coucou)$/, "waving"], [/^(laugh|rigole|ris|lol|haha)$/, "laughing"],
+  [/^(smile|souris|smile for me)$/, "smiling"], [/^(blink|cligne des yeux|show (me )?your eyes|montre (moi )?tes yeux|take off your (sun)?glasses|enl[eè]ve tes lunettes)$/, "blinking"],
+  [/^(celebrate|f[eê]te|party|let'?s celebrate)$/, "celebrating"], [/^(think|r[eé]fl[eé]chis)$/, "thinking"], [/^(sleep|go to sleep|dors|fais dodo|va dormir)$/, "sleeping"],
+  [/^(wake up|r[eé]veille(-| )toi)$/, "waking"], [/^(look around|regarde autour( de toi)?)$/, "looking"], [/^(point|montre|point at something)$/, "pointing"],
+  [/^(be surprised|act surprised|surprise)$/, "surprised"], [/^(be sad|cry|pleure|sois triste)$/, "sad"], [/^(be angry|get angry|f[aâ]che(-| )toi)$/, "angry"],
+  [/^(be confused|act confused)$/, "confused"], [/^(greet me|say hello|hello|bonjour|salut)$/, "greeting"], [/^(land)$/, "landing"], [/^(tap|tape)$/, "tapping"],
+  [/^(carry|hold|porte|tiens)( (your|ton|ta) (mug|cup|coffee|tasse))?$/, "carrying"], [/^(work|travaille|get to work|au travail)$/, "working"],
+  [/^(wait|attends)$/, "waiting"], [/^(run|cours)$/, "running"], [/^(walk|marche)$/, "walking"], [/^(victory|do a victory|success)$/, "success"],
 ];
+const MOVE_WORDS = [
+  [/^(go|move|walk|hop|run|va|vas|marche|cours|saute)( to the| on the| à| a)? ?(left|gauche)$/, "left", "On my way left."],
+  [/^(go|move|walk|hop|run|va|vas|marche|cours|saute)( to the| on the| à| a)? ?(right|droite)$/, "right", "Heading right."],
+  [/^(go|move|walk|hop|va|vas|marche)( to the| au| in the)? ?(middle|center|centre|milieu)$/, "middle", "To the middle!"],
+  [/^(come (back|here)|go (back )?home|go back|back to your (place|spot)|reviens|viens ici|retourne( à ta place)?)$/, "home", "Coming back."],
+];
+const CANT = /^(sit( down)?|assieds(-| )toi|turn( around)?|tourne(-| )toi|stand up|l[eè]ve(-| )toi|fly|vole|swim|nage|backflip|do a flip)$/;
+/** a short spoken order → handled here; returns true if it was one */
+async function localCommand(text) {
+  let t = String(text || "").toLowerCase().replace(/[!?.,;:"“”]/g, " ").replace(/\s+/g, " ").trim();
+  for (let k = 0; k < 3; k++) t = t.replace(/^(hey |ok |okay |hé |eh )?(nour|noor|nur)\b ?/, "").replace(/^(please|can you|could you|would you|will you|peux(-| )tu|tu peux|stp|s'il te pla[iî]t) /, "").trim();
+  t = t.replace(/ (please|now|for me|stp|s'il te pla[iî]t|maintenant)$/, "").trim();
+  if (!t || t.split(" ").length > 6) return false;
+  for (const [re, where, line] of MOVE_WORDS) if (re.test(t)) { mode = "wake"; say(line, 2000); await MOVE_TO[where](); return true; }
+  for (const [re, state] of ACT_WORDS) if (re.test(t)) { mode = "wake"; perform(state); return true; }
+  if (CANT.test(t)) { mode = "busy"; await speak("I can't do that one yet: I need a side drawing of me first. Want me to jump instead?"); mode = "wake"; setState("confused"); return true; }
+  return false;
+}
+
 
 async function converse(text) {
-  for (const [re, act, line] of MOVES) if (re.test(text)) { mode = "wake"; say(line, 2000); await act(); return; }
+  if (await localCommand(text)) return;
   mode = "busy"; stopTravel(); nour.wake(); setState("thinking"); say("“" + text + "”", 6000);
   if (/^\W*(stop|stop it|be quiet|shut up|tais-toi|arr[eê]te)\W*$/i.test(text)) { stopSpeaking(); stopTravel(); window.nour.stopTasks(); mode = "wake"; setState("idle"); return; }
   if (/^\W*(go to sleep|sleep|dors|va dormir)\W*$/i.test(text)) { setState("sleeping"); mode = "wake"; return; }
@@ -278,7 +321,7 @@ setInterval(() => {
   const idleFor = performance.now() - lastActive;
   if (nour.state === "idle" && mode === "wake" && idleFor > 10 * 60 * 1000) setState("sleeping");
   else if (nour.state === "idle" && mode === "wake" && !travel && settings.wander !== false && Math.random() < 0.45) wander();
-  else if (nour.state === "idle" && mode === "wake" && !travel && Math.random() < 0.25) { const f = ["waving", "dancing", "waiting", "jumping", "looking"][Math.floor(Math.random() * 5)]; setState(f); setTimeout(() => nour.state === f && setState("idle"), 3500); }
+  else if (nour.state === "idle" && mode === "wake" && !travel && Math.random() < 0.25) { const f = ["waving", "dancing", "waiting", "jumping", "looking", "blinking", "smiling"][Math.floor(Math.random() * 7)]; setState(f); setTimeout(() => nour.state === f && setState("idle"), 3500); }
 }, 30000);
 // a little walk on its own: hop somewhere nearby, look around, sometimes go back home later
 let awayFromHome = false;
@@ -305,4 +348,4 @@ asrCall({ type: "load" }).then(() => log("speech model ready")).catch(e => log("
 nour.state = "landing";                                   // drops onto the desktop, then says hello
 setTimeout(() => { if (nour.state === "idle" || nour.state === "landing") nour.state = "greeting"; }, 1250);
 say(settings.hasClaude ? "Hey! Say “Nour” when you need me." : "Hi! Add your Claude key in Settings (menu bar) so I can think.", 5000);
-window.__nourTest = { walkTo, goHome, get travel() { return travel; }, handleSpeech: s => handleSpeech(s), converse, wakeMatch, get mode() { return mode; }, set mode(m) { mode = m; } };   // diagnostics
+window.__nourTest = { localCommand, perform, walkTo, goHome, get travel() { return travel; }, handleSpeech: s => handleSpeech(s), converse, wakeMatch, get mode() { return mode; }, set mode(m) { mode = m; } };   // diagnostics

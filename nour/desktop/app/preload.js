@@ -31,5 +31,6 @@ contextBridge.exposeInMainWorld("nour", {
   memoryList: () => ipcRenderer.invoke("memory:list"),
   memoryForget: id => ipcRenderer.invoke("memory:forget", id),
   memoryForgetAll: () => ipcRenderer.invoke("memory:forget-all"),
+  onAnimate: fn => ipcRenderer.on("companion:animate", (_e, m) => fn(m)),
   onSecretary: fn => ipcRenderer.on("companion:secretary", (_e, t) => fn(t)),
 });

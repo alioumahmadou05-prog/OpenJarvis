@@ -313,7 +313,8 @@ export class NourSprite extends HTMLElement {
   private tick(now: number) {
     this.warmQueue.shift()?.();                 // at most one GPU warm-up per displayed frame
     const A = this.atlas!; if (!A || !this.cur) { this.last = now; return; }
-    const dt = Math.min(0.1, (now - this.last) / 1000); this.last = now;
+    // rAF timestamps can be slightly earlier than the performance.now() taken at start/resume: never step back in time
+    const dt = Math.max(0, Math.min(0.1, (now - this.last) / 1000)); this.last = Math.max(this.last, now);
     // graceful degradation: stop interpolating only while the machine is persistently slow, and turn it back on
     // when it recovers (a one-off hitch, e.g. a model loading, must not leave the animation choppy for good)
     this.avgDt = this.avgDt * 0.97 + Math.min(dt, 0.1) * 0.03;
@@ -335,7 +336,7 @@ export class NourSprite extends HTMLElement {
   // ================================================================ drawing
   private frameImage(p: Playing): { c: Clip; i: number; j: number; k: number; cj: Clip } {
     const c = this.atlas!.clips[p.id], st = this.atlas!.states[c.state];
-    const raw = p.t * c.fps, abs = Math.floor(raw + 1e-6); let i = abs, k = raw - abs;
+    const raw = Math.max(0, p.t * c.fps), abs = Math.floor(raw + 1e-6); let i = abs, k = raw - abs;
     const loops = c.kind === "loop" && !st.oneShot;
     if (loops) i %= c.frames; else i = Math.min(i, c.frames - 1);
     let j = i + 1, cj = c;
