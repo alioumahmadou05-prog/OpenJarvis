@@ -144,3 +144,20 @@ Status: Phase 1 and 3 done, Phase 4 started (Nov 30, 2026). Each phase ends with
 **Totals:** 44/44 module tests passed; the end-to-end brain test (memory → restart → context, web search cost) passed; the packaged app starts with all modules; the Settings page loads with no errors.
 
 **Still needs a real Mac:** every AppleScript/JXA call (Mail, Contacts, WhatsApp's accessibility layout, Calendar, Reminders), the real AUN LMS (mobile-app access must be enabled there), and the user's real OpenERP server.
+
+## 9. v0.8.0: the remaining "not built yet" list
+
+| Area | How | Tested here |
+|---|---|---|
+| iMessage / SMS | Reads the Messages database read-only (Full Disk Access); decodes the newer `attributedBody` text; names from Contacts; sends via the Messages app (iMessage, or SMS through the iPhone) after confirmation; checks the database that the message went out | yes (real SQLite file in the same layout) |
+| Web pages | Safari / Chrome "JavaScript from Apple Events": read the page (text plus numbered links, buttons and fields), click (submit and risky buttons confirmed), fill fields (passwords, PINs and cards refused), download files to Downloads (installers confirmed). Page text is marked as untrusted data | yes |
+| YouTube | Search, play first result, pause, play, next, skip ad, fullscreen | yes |
+| Email housekeeping | Mark read/unread/flag, archive (Gmail All Mail), move to mailbox or label, delete to Trash (confirmed), search all mailboxes | yes |
+| Calendar | Find events (with uid), update, delete (confirmed), conflict check (the prompt checks before adding) | yes |
+| Documents | Markdown → Word (macOS `textutil`), PDF (Chromium printToPDF, real file checked), RTF, ODT, txt, md, html; never overwrites | yes (real PDF) |
+| Music | Spotify playlists, albums and tracks by link or URI (playback checked); Apple Music play, pause, next, previous, playlist, song | yes |
+| Slack / Discord / Telegram | Read with `read_window`; send through the quick switcher (cmd+K) or a Telegram @username link, after confirmation, then checked on screen | yes (experimental: depends on each app's layout) |
+
+**Bugs caught by the tests:** iMessage dates overflowed JavaScript numbers (fixed: converted in SQL); PDF creation loaded an inline web address (fixed: temporary file).
+
+**Totals:** 99 tests passed (27 + 44 + 28); the packaged app starts.
