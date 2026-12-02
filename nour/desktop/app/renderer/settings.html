@@ -21,6 +21,8 @@
   button { background: #e8edff; color: #050815; border: 0; border-radius: 999px; padding: 8px 16px; font: inherit; font-weight: 600; cursor: pointer; }
   button.ghost { background: transparent; color: #e8edff; border: 1px solid #2a3560; font-weight: 400; }
   #msg { margin-left: 8px; color: #8a96bd; font-size: 13px; }
+  .mem { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; border-bottom: 1px solid #111a36; }
+  .mem button { padding: 0 8px; background: transparent; color: #f87171; border: 1px solid #3a2030; }
 </style>
 </head>
 <body>
@@ -67,6 +69,56 @@
     <label><input id="wander" type="checkbox"> Let Nour hop around the desktop on his own</label>
     <label><input id="login" type="checkbox"> Open Nour when my Mac starts</label>
     <label><input id="listen" type="checkbox"> Listen for “Nour” (on this Mac only)</label>
+  </section>
+
+  <section>
+    <h2>Assistant</h2>
+    <label for="mode">Mode</label>
+    <select id="mode"><option value="assistant">Assistant: answers when you ask</option><option value="secretary">Secretary: also watches email, messages, calendar and tells you what matters</option><option value="autonomous">Autonomous: carries out multi-step tasks on his own (risky steps still ask you)</option></select>
+    <label><input id="briefingEnabled" type="checkbox"> Daily briefing at <input id="briefingTime" type="text" placeholder="07:30" style="width:70px;display:inline-block"></label>
+    <label for="city">Your city (for weather)</label>
+    <input id="city" type="text" placeholder="Yola" autocomplete="off">
+    <label>Quiet hours (no alerts) from <input id="quietStart" type="text" placeholder="22:00" style="width:70px;display:inline-block"> to <input id="quietEnd" type="text" placeholder="07:00" style="width:70px;display:inline-block"></label>
+  </section>
+
+  <section>
+    <h2>Email · WhatsApp · Calls</h2>
+    <div class="hint">Email: add your Gmail (or other) account once in <b>System Settings → Internet Accounts</b> and turn on Mail. Nour reads and sends through Apple Mail; you confirm every email before it's sent.<br>
+    WhatsApp: install <b>WhatsApp Desktop</b> and link it to your phone. Nour asks you before every message.<br>
+    Calls go through your iPhone (Continuity) or FaceTime, after you confirm.</div>
+    <label for="countryCode">Your country calling code (for local numbers starting with 0)</label>
+    <input id="countryCode" type="text" placeholder="234" autocomplete="off">
+  </section>
+
+  <section>
+    <h2>University LMS <span id="lmsState"></span></h2>
+    <label for="lmsUrl">LMS address</label>
+    <input id="lmsUrl" type="text" placeholder="https://lms.aun.edu.ng" autocomplete="off">
+    <label for="lmsUser">Username</label>
+    <input id="lmsUser" type="text" autocomplete="off">
+    <label for="lmsPass">Password (used once to connect, never stored)</label>
+    <input id="lmsPass" type="password" autocomplete="off">
+    <div class="row"><button id="lmsConnect" class="ghost">Connect</button><button id="lmsDisconnect" class="ghost">Disconnect</button><span id="lmsMsg" class="hint"></span></div>
+  </section>
+
+  <section>
+    <h2>OpenERP <span id="erpState"></span></h2>
+    <label for="erpUrl">Server address</label>
+    <input id="erpUrl" type="text" placeholder="https://erp.example.com" autocomplete="off">
+    <label for="erpDb">Database</label>
+    <input id="erpDb" type="text" autocomplete="off">
+    <label for="erpUser">Username</label>
+    <input id="erpUser" type="text" autocomplete="off">
+    <label for="erpPass">Password (encrypted with your Keychain)</label>
+    <input id="erpPass" type="password" autocomplete="off">
+    <div class="row"><button id="erpTest" class="ghost">Save &amp; test</button><span id="erpMsg" class="hint"></span></div>
+  </section>
+
+  <section>
+    <h2>Memory</h2>
+    <div class="hint">What Nour remembers, stored only on this Mac. Click × to delete one.</div>
+    <div id="memList" class="hint" style="max-height:180px;overflow:auto;margin-top:8px"></div>
+    <div class="row"><button id="memRefresh" class="ghost">Refresh</button><button id="memForgetAll" class="ghost">Forget everything</button></div>
   </section>
 
   <div class="row"><button id="save">Save</button><button id="test" class="ghost">Test voice</button><span id="msg" role="status"></span></div>

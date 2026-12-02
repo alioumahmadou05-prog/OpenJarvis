@@ -258,6 +258,7 @@ window.addEventListener("mouseup", () => {
 let holdReaction = 0;          // a reaction (success after opening an app) isn't cut off by the brain's next "thinking"
 window.nour.onState(s => { if (performance.now() < holdReaction && /^(thinking|working)$/.test(s)) return; setState(s); });
 window.nour.onTimer(async what => { nour.wake(); setState("surprised"); say("⏰ " + what, 8000); if (mode !== "busy") { const m = mode; mode = "busy"; await speak(`Time's up: ${what}.`); mode = m; } });
+window.nour.onSecretary(async text => { if (mode === "busy") return; nour.wake(); setState("waving"); say("📬 " + text, 9000); if (mode === "wake") { mode = "busy"; await speak(text); mode = "wake"; } });
 window.nour.onLayout(l => { document.documentElement.style.setProperty("--mw", l.mw + "px"); });
 window.nour.geometry().then(g => g && document.documentElement.style.setProperty("--mw", g.mw + "px"));   // size at start-up
 window.nour.onCommand(async c => {
@@ -266,6 +267,7 @@ window.nour.onCommand(async c => {
   if (c === "mic-off") { settings.listening = false; stopMic(); mode = "off"; say("Microphone off.", 2500); }
   if (c === "settings-changed") settings = await window.nour.settings();
   if (c === "home") goHome();
+  if (c === "briefing" && mode !== "busy") converse("Give me my daily briefing.");
   if (c === "stop") { window.nour.stopTasks(); stopSpeaking(); stopTravel(); if (mode !== "off") mode = "wake"; setState("idle"); say("Stopped.", 1500); }
   if (c === "test-voice") { settings = await window.nour.settings(); mode = "busy"; await speak("Hey, it's Nour. Ready when you are."); mode = "wake"; setState("idle"); }
 });

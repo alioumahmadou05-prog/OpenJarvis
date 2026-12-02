@@ -25,4 +25,11 @@ contextBridge.exposeInMainWorld("nour", {
   saveSettings: data => ipcRenderer.invoke("settings:save", data),
   testVoice: () => ipcRenderer.invoke("settings:test-voice"),
   voices: () => ipcRenderer.invoke("voice:list"),
+  lmsConnect: d => ipcRenderer.invoke("lms:connect", d),
+  lmsDisconnect: () => ipcRenderer.invoke("lms:disconnect"),
+  erpTest: () => ipcRenderer.invoke("erp:test"),
+  memoryList: () => ipcRenderer.invoke("memory:list"),
+  memoryForget: id => ipcRenderer.invoke("memory:forget", id),
+  memoryForgetAll: () => ipcRenderer.invoke("memory:forget-all"),
+  onSecretary: fn => ipcRenderer.on("companion:secretary", (_e, t) => fn(t)),
 });

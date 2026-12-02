@@ -1,4 +1,13 @@
 const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const hhmm = v => (/^\d{1,2}:\d{2}$/.test(v.trim()) ? v.trim() : "");
+async function loadMemory() {
+  const { memories, tasks } = await window.nour.memoryList();
+  const rows = memories.map(m => `<div class="mem"><button data-id="${m.id}" title="Delete">×</button><span>[${esc(m.kind)}] ${esc(m.text)}</span></div>`);
+  const t = tasks.map(x => `<div class="mem"><span>task #${x.id} [${esc(x.status)}] ${esc(x.title)}</span></div>`);
+  $("memList").innerHTML = rows.concat(t).join("") || "Nothing remembered yet.";
+}
+document.addEventListener("click", async e => { const b = e.target.closest(".mem button[data-id]"); if (b) { await window.nour.memoryForget(+b.dataset.id); loadMemory(); } });
 async function load() {
   const s = await window.nour.settings();
   $("claudeState").innerHTML = s.hasClaude ? '<span class="ok">✓ saved</span>' : "";
@@ -16,6 +25,11 @@ async function load() {
   $("name").value = s.userName || "";
   $("login").checked = !!s.openAtLogin;
   $("size").value = s.sizeMode || "small";
+  $("mode").value = s.mode || "assistant"; $("briefingEnabled").checked = !!s.briefingEnabled; $("briefingTime").value = s.briefingTime || "";
+  $("city").value = s.city || ""; $("quietStart").value = s.quietStart || ""; $("quietEnd").value = s.quietEnd || ""; $("countryCode").value = s.countryCode || "";
+  $("lmsUrl").value = s.lmsUrl || "https://lms.aun.edu.ng"; $("lmsState").innerHTML = s.hasLms ? `<span class="ok">✓ ${esc(s.lmsUser || "connected")}</span>` : "";
+  $("erpUrl").value = s.erpUrl || ""; $("erpDb").value = s.erpDb || ""; $("erpUser").value = s.erpUser || ""; $("erpState").innerHTML = s.hasErp ? '<span class="ok">✓ password saved</span>' : "";
+  loadMemory();
   $("wander").checked = s.wander !== false;
   $("listen").checked = s.listening !== false;
 }
@@ -35,11 +49,25 @@ $("save").onclick = async () => {
     const sel = $("elVoice"), opt = sel.options[sel.selectedIndex];
     await window.nour.saveSettings({ claudeKey, openaiKey, elevenKey, elevenModel: $("elModel").value,
       ...(sel.value ? { elevenVoice: sel.value, elevenVoiceName: opt.textContent.split(" · ")[0] } : {}), budgetCap: +$("cap").value, openaiVoice: $("voice").value, userName: $("name").value.trim(),
-      openAtLogin: $("login").checked, sizeMode: $("size").value, wander: $("wander").checked, listening: $("listen").checked });
+      openAtLogin: $("login").checked, mode: $("mode").value, briefingEnabled: $("briefingEnabled").checked, briefingTime: hhmm($("briefingTime").value),
+      city: $("city").value.trim(), quietStart: hhmm($("quietStart").value), quietEnd: hhmm($("quietEnd").value), countryCode: $("countryCode").value.replace(/\D/g, ""), sizeMode: $("size").value, wander: $("wander").checked, listening: $("listen").checked });
   } catch (e) { $("msg").textContent = "Could not save: " + String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""); return; }
   $("claude").value = ""; $("openai").value = ""; $("eleven").value = "";
   $("msg").textContent = "Saved ✓"; load();
 };
 $("test").onclick = () => window.nour.testVoice();
+$("lmsConnect").onclick = async () => {
+  $("lmsMsg").textContent = "Connecting…";
+  const r = await window.nour.lmsConnect({ url: $("lmsUrl").value.trim(), username: $("lmsUser").value.trim(), password: $("lmsPass").value });
+  $("lmsPass").value = ""; $("lmsMsg").textContent = r.message; load();
+};
+$("lmsDisconnect").onclick = async () => { await window.nour.lmsDisconnect(); $("lmsMsg").textContent = "Disconnected."; load(); };
+$("erpTest").onclick = async () => {
+  await window.nour.saveSettings({ erpUrl: $("erpUrl").value.trim(), erpDb: $("erpDb").value.trim(), erpUser: $("erpUser").value.trim(), ...($("erpPass").value ? { erpPassword: $("erpPass").value } : {}) });
+  $("erpPass").value = ""; $("erpMsg").textContent = "Testing…";
+  const r = await window.nour.erpTest(); $("erpMsg").textContent = r.message; load();
+};
+$("memRefresh").onclick = loadMemory;
+$("memForgetAll").onclick = async () => { await window.nour.memoryForgetAll(); loadMemory(); };
 document.addEventListener("click", e => { const a = e.target.closest("a[target=_blank]"); if (a) { /* opened in the browser by the main process */ } });
 load();

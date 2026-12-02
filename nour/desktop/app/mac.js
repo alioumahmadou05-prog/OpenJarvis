@@ -315,5 +315,9 @@ async function runTool(name, input) {
   return result;
 }
 
-module.exports = { setLaunchHooks: (walk, done) => { launchHook = walk; launchDone = done; }, dockIcon, schemas, runTool, recentActivity, stop, resume, screenshot, setParent: w => (parentWindow = w), onTimer: f => (onTimer = f),
+/** Other modules (memory, comms, LMS, ERP) register their tools here and share the same helpers. */
+function extend(list) { for (const t of list) { TOOLS.push(t); HANDLERS[t[0]] = t[3]; } }
+const helpers = { exec: (...a) => exec(...a), osa: (...a) => osa(...a), jxa: (...a) => jxa(...a), confirm: (...a) => confirm(...a), q, log, sleep,
+  asDate, parseLocal, human, permissionHint, isRunning, cleanName, safePath, obj, S, isStopped: () => stopped, HOME };
+module.exports = { extend, helpers, setLaunchHooks: (walk, done) => { launchHook = walk; launchDone = done; }, dockIcon, schemas, runTool, recentActivity, stop, resume, screenshot, setParent: w => (parentWindow = w), onTimer: f => (onTimer = f),
   _test: { setExec: f => (exec = f), setConfirm: f => (confirm = f), safePath, parseLocal, asDate, q } };

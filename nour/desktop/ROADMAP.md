@@ -120,3 +120,27 @@ Status: Phase 1 and 3 done, Phase 4 started (Nov 30, 2026). Each phase ends with
 **Not yet tested on a real Mac:** the AppleScript calls for Reminders, Calendar, Spotify, System Events and the Dock.
 
 **Not yet built:** WhatsApp, email, notification summary, clicking or typing inside other apps, recurring reminders, the memory database, operating modes, the daily briefing.
+
+## 8. v0.7.0: everything that used to be "coming soon" is now built
+
+| Area | How it works | Tested here (Linux, macOS faked) |
+|---|---|---|
+| Long-term memory | `memory.js`: local SQLite with full-text search on word stems (Electron's built-in `node:sqlite`). Stores preferences, facts, projects, dates and study notes, plus tasks and the conversation, which survives restarts. Refuses passwords, PINs, card numbers and keys. Settings → Memory lists and deletes entries | yes, real SQLite |
+| Email | Apple Mail (accounts added in Internet Accounts; Gmail uses Apple's OAuth). Unread, search, read, save attachments, draft, and send after confirmation; a send is verified when the mail leaves the Outbox | yes |
+| Contacts / phones | The Contacts app; numbers normalized with the user's country code; asks when a name matches several people | yes |
+| WhatsApp | WhatsApp Desktop: unread count from the Dock badge, reading the visible window (experimental, Accessibility), opening a chat by official deep link, sending after confirmation (Return key), checked on screen afterwards | yes |
+| Calls | `tel:` (iPhone Continuity) or FaceTime links, after confirmation | yes |
+| Notifications | Unread counts of every app (Dock badges). macOS gives apps no notification history, and Nour says so | yes |
+| App control | Read a window's text and buttons, type (by pasting), press keys (cmd+q/w blocked), click menu items and buttons (risky ones confirmed), clipboard | yes |
+| Repeating reminders | Repeating Calendar events with a sound alarm (Reminders has no AppleScript repeat); change, complete or delete reminders | yes |
+| Web | Claude's server-side `web_search_20250305` ($0.01 per search, counted in the budget) and `web_fetch_20250910` | yes (mock) |
+| Weather | Open-Meteo (free, no key) | not run here (host not allowed) |
+| LMS | `lms.js`: Moodle web services (the mobile-app service). The password is exchanged once for a token, and only the token is stored. Deadlines, courses, files, downloads | yes (fake Moodle) |
+| OpenERP / Odoo | `erp.js`: XML-RPC (`/xmlrpc/2` and the older `/xmlrpc`). Stock, customers, quotations (confirmed and read back), order confirmation, order list | yes (fake Odoo) |
+| Daily briefing | Collects calendar, reminders, email, unread counts, tasks, LMS deadlines and weather. Can run on demand or at a set time | yes |
+| Modes | Assistant, Secretary (every 10 min: new unread badges and events within 15 min, spoken without calling Claude, respects quiet hours) and Autonomous (up to 20 steps without asking in between; risky steps still confirmed). Switched from the menu bar, Settings, or by voice | partly (scheduler not time-travelled) |
+| Tutoring | Modes in the prompt: explanation, step-by-step, quiz, exam, revision. Uses the user's own documents first | — |
+
+**Totals:** 44/44 module tests passed; the end-to-end brain test (memory → restart → context, web search cost) passed; the packaged app starts with all modules; the Settings page loads with no errors.
+
+**Still needs a real Mac:** every AppleScript/JXA call (Mail, Contacts, WhatsApp's accessibility layout, Calendar, Reminders), the real AUN LMS (mobile-app access must be enabled there), and the user's real OpenERP server.

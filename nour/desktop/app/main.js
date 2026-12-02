@@ -116,6 +116,9 @@ function refreshMenu() {
     { label: visible ? "Hide Nour" : "Show Nour", click: () => (visible ? hideCompanion() : showCompanion()) },
     { label: "Talk to Nour   ⌥Space", click: () => { showCompanion(); companion?.webContents.send("companion:command", "listen"); } },
     { type: "separator" },
+    { label: "Mode", submenu: Object.keys(brain.MODES).map(k => ({ label: k[0].toUpperCase() + k.slice(1), type: "radio", checked: (s.mode || "assistant") === k,
+      click: () => { secrets.setSettings({ mode: k }); refreshMenu(); companion?.webContents.send("companion:secretary", `${k[0].toUpperCase() + k.slice(1)} mode.`); } })) },
+    { label: "Daily briefing now", click: () => { showCompanion(); companion?.webContents.send("companion:command", "briefing"); } },
     { label: "Size", submenu: Object.keys(SIZES).map(k => ({ label: k[0].toUpperCase() + k.slice(1), type: "radio", checked: (s.sizeMode || "small") === k,
       click: () => { secrets.setSettings({ sizeMode: k }); relayout(); refreshMenu(); } })) },
     { label: "Wander around the desktop", type: "checkbox", checked: s.wander !== false, click: m => { secrets.setSettings({ wander: m.checked }); companion?.webContents.send("companion:command", "settings-changed"); } },
@@ -143,7 +146,7 @@ ipcMain.handle("brain:ask", async (_e, text) => {
 ipcMain.handle("voice:speech", async (_e, text) => { try { return await brain.speech(String(text)); } catch (e) { return null; } });
 ipcMain.handle("voice:transcribe", async (_e, wav) => { try { return await brain.transcribe(Buffer.from(wav)); } catch (e) { return null; } });
 ipcMain.handle("voice:list", async () => { try { const v = await brain.elevenVoices(); return { voices: v, suggested: brain.pickVoice(v)?.id || null }; } catch (e) { return { error: e.message, voices: [] }; } });
-ipcMain.handle("settings:get", () => ({ ...secrets.getSettings(), hasClaude: secrets.hasSecret("anthropic"), hasOpenAI: secrets.hasSecret("openai"), hasEleven: secrets.hasSecret("elevenlabs"), elevenModels: brain.EL_MODELS, budget: brain.budget(), model: brain.MODEL, openAtLogin: app.getLoginItemSettings().openAtLogin }));
+ipcMain.handle("settings:get", () => ({ ...secrets.getSettings(), hasLms: brain.lms.connected(), hasErp: secrets.hasSecret("erp"), hasClaude: secrets.hasSecret("anthropic"), hasOpenAI: secrets.hasSecret("openai"), hasEleven: secrets.hasSecret("elevenlabs"), elevenModels: brain.EL_MODELS, budget: brain.budget(), model: brain.MODEL, openAtLogin: app.getLoginItemSettings().openAtLogin }));
 ipcMain.handle("settings:save", (_e, data) => {
   if (typeof data.claudeKey === "string" && data.claudeKey.trim()) secrets.setSecret("anthropic", data.claudeKey.trim());
   if (typeof data.openaiKey === "string" && data.openaiKey.trim()) secrets.setSecret("openai", data.openaiKey.trim());
@@ -151,7 +154,9 @@ ipcMain.handle("settings:save", (_e, data) => {
   if (data.clearClaude) secrets.setSecret("anthropic", "");
   if (data.clearOpenAI) secrets.setSecret("openai", "");
   const patch = {};
-  for (const k of ["userName", "openaiVoice", "listening", "budgetCap", "elevenVoice", "elevenVoiceName", "elevenModel", "sizeMode", "wander"]) if (data[k] !== undefined) patch[k] = data[k];
+  if (typeof data.erpPassword === "string" && data.erpPassword) secrets.setSecret("erp", data.erpPassword);
+  for (const k of ["userName", "openaiVoice", "listening", "budgetCap", "elevenVoice", "elevenVoiceName", "elevenModel", "sizeMode", "wander",
+    "countryCode", "city", "erpUrl", "erpDb", "erpUser", "mode", "briefingEnabled", "briefingTime", "quietStart", "quietEnd", "walkToApps"]) if (data[k] !== undefined) patch[k] = data[k];
   if (patch.budgetCap !== undefined) patch.budgetCap = Math.max(0.5, Math.min(100, Number(patch.budgetCap) || 5));
   secrets.setSettings(patch);
   if (typeof data.openAtLogin === "boolean") app.setLoginItemSettings({ openAtLogin: data.openAtLogin, openAsHidden: true });
@@ -160,6 +165,15 @@ ipcMain.handle("settings:save", (_e, data) => {
   if (patch.sizeMode) relayout();
   refreshMenu();
   return { ok: true };
+});
+ipcMain.handle("lms:connect", async (_e, { url, username, password }) => { try { return { ok: true, message: await brain.lms.connect(url, username, password) }; } catch (e) { return { ok: false, message: e.message }; } });
+ipcMain.handle("lms:disconnect", () => { secrets.setSecret("lms", ""); secrets.setSettings({ lmsUser: null, lmsUserId: null }); return { ok: true }; });
+ipcMain.handle("erp:test", async () => { try { return { ok: true, message: await brain.erp.test() }; } catch (e) { return { ok: false, message: e.message }; } });
+ipcMain.handle("memory:list", () => ({ memories: brain.memory.list(), tasks: brain.memory.tasks({ all: true }) }));
+ipcMain.handle("memory:forget", (_e, id) => brain.memory.forget({ id }));
+ipcMain.handle("memory:forget-all", async () => {
+  const r = await require("electron").dialog.showMessageBox(settingsWin || undefined, { type: "warning", buttons: ["Forget everything", "Cancel"], defaultId: 1, cancelId: 1, message: "Erase all of Nour's memories, tasks and conversation history?" });
+  return r.response === 0 ? brain.memory.forgetAll() : "Kept.";
 });
 ipcMain.handle("settings:test-voice", () => { showCompanion(); companion?.webContents.send("companion:command", "test-voice"); });
 ipcMain.on("win:ignore-mouse", (_e, ignore) => companion?.setIgnoreMouseEvents(!!ignore, { forward: true }));
@@ -204,6 +218,37 @@ if (!app.isPackaged && process.env.NOUR_TEST) global.__nourMac = mac;      // te
 mac.onTimer(what => companion?.webContents.send("companion:timer", what));
 
 // ------------------------------------------------------------------ lifecycle
+// ------------------------------------------------------------------ daily briefing + secretary mode (no Claude cost unless the briefing runs)
+const hm = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || "")); return m ? +m[1] * 60 + +m[2] : null; };
+function quietNow(d = new Date()) {
+  const s = secrets.getSettings(), a = hm(s.quietStart), b = hm(s.quietEnd), n = d.getHours() * 60 + d.getMinutes();
+  if (a === null || b === null || a === b) return false;
+  return a < b ? n >= a && n < b : n >= a || n < b;                 // e.g. 22:00 → 07:00 wraps midnight
+}
+let lastWatch = null; const announced = new Set();
+async function secretaryCheck() {
+  if (!companion || secrets.getSettings().mode !== "secretary" || quietNow()) return;
+  const notes = [];
+  try {
+    const badges = await brain.comms.dockBadges(), now = Object.fromEntries(badges.map(b => [b.app, parseInt(b.count, 10) || 1]));
+    if (lastWatch) for (const [a, n] of Object.entries(now)) if (n > (lastWatch[a] || 0)) notes.push(`${n - (lastWatch[a] || 0)} new in ${a}`);
+    lastWatch = now;
+  } catch { /* no Accessibility permission yet: nothing to watch */ }
+  try {                                                              // events starting in the next 15 minutes
+    for (const title of await brain.comms.eventsSoon(15)) if (!announced.has(title + new Date().toDateString())) { announced.add(title + new Date().toDateString()); notes.push(`in less than 15 minutes: ${title}`); }
+  } catch { /* calendar unavailable */ }
+  if (notes.length) companion.webContents.send("companion:secretary", notes.join(" · "));
+}
+function startSchedulers() {
+  setInterval(() => {
+    const s = secrets.getSettings(), t = hm(s.briefingTime), d = new Date(), today = d.toDateString();
+    if (s.briefingEnabled && t !== null && d.getHours() * 60 + d.getMinutes() === t && s.lastBriefing !== today && !quietNow(d)) {
+      secrets.setSettings({ lastBriefing: today }); showCompanion(); companion?.webContents.send("companion:command", "briefing");
+    }
+  }, 30e3);
+  setInterval(secretaryCheck, 10 * 60e3); setTimeout(secretaryCheck, 20e3);
+}
+
 app.whenReady().then(async () => {
   if (process.platform === "darwin") app.dock?.hide();
   serveNour();
@@ -211,6 +256,7 @@ app.whenReady().then(async () => {
   refreshMenu();
   if (process.platform === "darwin") { try { await systemPreferences.askForMediaAccess("microphone"); } catch { /* user decides */ } }
   createCompanion();
+  startSchedulers();
   for (const ev of ["display-metrics-changed", "display-added", "display-removed"]) screen.on(ev, () => setTimeout(() => relayout(ev === "display-removed"), 300));
   globalShortcut.register("Alt+Space", () => { showCompanion(); companion?.webContents.send("companion:command", "listen"); });
   if (!secrets.hasSecret("anthropic")) setTimeout(openSettings, 1500);

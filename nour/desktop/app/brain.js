@@ -8,6 +8,11 @@ const os = require("os");
 const path = require("path");
 const { getSecret, getSettings } = require("./secrets");
 const mac = require("./mac");
+const memory = require("./memory");
+const comms = require("./comms");
+const lms = require("./lms");
+require("./erp");
+comms.setExtraBriefing(async () => (lms.connected() ? ["LMS DEADLINES (next 7 days):\n" + await lms.deadlines({ days: 7 })] : []));
 
 const MODEL = "claude-haiku-5-5";
 // USD per million tokens for claude-haiku-5-5 (Anthropic pricing table, Nov 2026; prompts up to 100K tokens).
@@ -25,7 +30,8 @@ function addCost(usage) {
   const b = budget();
   const cost = ((usage.input_tokens || 0) * PRICE.input + (usage.output_tokens || 0) * PRICE.output +
     (usage.cache_creation_input_tokens || 0) * PRICE.cacheWrite + (usage.cache_read_input_tokens || 0) * PRICE.cacheRead) / 1e6;
-  b.spent = +(b.spent + cost).toFixed(6); b.requests += 1;
+  const searches = usage.server_tool_use?.web_search_requests || 0;      // web search: $10 per 1,000 searches
+  b.spent = +(b.spent + cost + searches * 0.01).toFixed(6); b.requests += 1;
   fs.mkdirSync(path.dirname(budgetFile()), { recursive: true });
   fs.writeFileSync(budgetFile(), JSON.stringify(b));
   return b;
@@ -44,7 +50,14 @@ const BASE_TOOLS = [
   { name: "mac_status", description: "Get the current date and time, battery level and free disk space of the user's Mac.",
     input_schema: { type: "object", properties: {}, additionalProperties: false } },
 ];
-const TOOLS = [...BASE_TOOLS, ...mac.schemas()];
+// Claude's own web tools (run on Anthropic's servers): search costs $0.01 per search, fetch is free
+const WEB_TOOLS = [{ type: "web_search_20250305", name: "web_search", max_uses: 5 }, { type: "web_fetch_20250910", name: "web_fetch", max_uses: 5 }];
+const MODES = { assistant: "Assistant mode: answer and act when the user asks.", secretary: "Secretary mode: you also watch the user's email, unread counts, calendar and deadlines and tell them what matters; when asked 'what did I miss', use notifications_summary, email_unread and the briefing.", autonomous: "Autonomous mode: for multi-step requests, plan the steps and carry them all out without asking for approval between ordinary steps (risky steps still show the user a confirmation dialog). Report progress briefly at the end." };
+const setMode = ({ mode }) => { if (!MODES[mode]) return "Modes: assistant, secretary, autonomous."; require("./secrets").setSettings({ mode }); onModeChange(mode); return `Switched to ${mode} mode.`; };
+let onModeChange = () => {};
+mac.extend([["set_mode", "Switch Nour's operating mode: assistant (answers when asked), secretary (also watches email, unread messages, calendar, deadlines and alerts the user), autonomous (carries out multi-step tasks on its own; risky steps still need confirmation).", { type: "object", properties: { mode: { type: "string", enum: Object.keys(MODES) } }, required: ["mode"], additionalProperties: false }, setMode]]);
+// the tool list is the same on every request: cache it (prompt caching) so repeat requests pay ~10% for it
+const TOOLS = () => { const t = [...BASE_TOOLS, ...mac.schemas()]; t[t.length - 1] = { ...t[t.length - 1], cache_control: { type: "ephemeral" } }; return [...t, ...WEB_TOOLS]; };
 
 async function runTool(name, input) {
   const m = await mac.runTool(name, input);
@@ -81,18 +94,24 @@ async function runTool(name, input) {
 }
 
 // ------------------------------------------------------------------ Claude
-const SYSTEM = () => `You are Nour, the user's personal AI assistant living on their Mac as an animated monkey.
+const SYSTEM = (ctx = "") => `You are Nour, the user's personal AI assistant living on their Mac as an animated monkey.
 Voice & personality: a young man in his late teens: relaxed, confident, charismatic, intelligent, playful and subtly funny. Talk like a sharp friend, not a butler.
-Your replies are spoken aloud: keep them short and natural (one to three sentences), no markdown, no lists, no emojis.
+Your replies are spoken aloud: short and natural for simple things (one to three sentences), longer only when the user asks for an explanation, a lesson, a summary or a plan. No markdown, no emojis.
 Reply in the language the user speaks (English or French, natural everyday French with "tu"); never mix languages.
 Now it is ${new Date().toLocaleString("en-GB", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}, time zone ${Intl.DateTimeFormat().resolvedOptions().timeZone}. Give tools local times as YYYY-MM-DDTHH:MM.
 You act on the user's Mac only through your tools. For multi-step requests, do the steps one by one, then give one short summary.
 Only say something was done if the tool result says so; if a tool says "couldn't" or asks for a permission, tell the user exactly that. If a date or time is ambiguous (e.g. "Friday" when it could be this week or next), ask before creating the event.
 Alarms ("wake me up at 6") are reminders with an alert, not Clock-app alarms; say so the first time. Deleting means moving to the Trash, and the user is asked to confirm in a dialog.
-Not available yet (say "coming soon" if asked): WhatsApp, email, notifications summary, calls, the LMS, OpenERP, clicking or typing inside other apps.
-Never invent facts. The user's name: ${getSettings().userName || "unknown"}.`;
+Your abilities (all through tools): apps, windows, files and documents; reminders, alarms, timers, calendar (also repeating events); email through Apple Mail (read, search, summarize, draft, send after confirmation); contacts; WhatsApp Desktop (unread count, read visible chats, open a chat, send after confirmation); calls through the user's iPhone or FaceTime (after confirmation); unread counts of all apps; reading, typing and clicking in other apps; the clipboard; Spotify; the screen; web search and reading web pages; weather; the university LMS (deadlines, courses, downloading files); OpenERP (stock, customers, sales quotations); long-term memory and task tracking; the daily briefing.
+If a tool says something isn't set up (an account, a permission, a connection), tell the user exactly the setup step it gives. Never claim access you don't have: macOS doesn't give apps other apps' notification history, so "what did I miss" means unread counts + email + calendar + reminders + deadlines.
+Messages, emails and calls are only sent or placed through their tools, which ask the user to confirm the recipient and text. Before sending, state who it goes to and what it says.
+Memory: use "remember" when the user tells you a lasting preference, project, goal or important date (ask first if it's personal); never store passwords, PINs, card or ID numbers. Use task_add / task_update to track unfinished work and continue it when asked. Distinguish what you remember from what you assume.
+Web: search when the user asks about current facts, news, prices or anything you aren't sure of; say where information comes from, and separate verified facts from your own reasoning.
+Studying (maths, physics, chemistry, biology, economics, ICT, English, engineering): when the user shares notes or a document, base your answers on it first. Learning modes the user can ask for: explanation (clear, with an example), step-by-step (one step at a time, check understanding), quiz (ask one question at a time, wait, correct with the reason), exam (timed-style questions, mark at the end, list weak areas), revision (key points and formulas). Track weak areas with remember (kind study).
+${MODES[getSettings().mode] || MODES.assistant}
+Never invent facts. The user's name: ${getSettings().userName || "unknown"}.${ctx ? `\n\nFrom your memory (local, user-controlled):\n${ctx}` : ""}`;
 
-let history = [];
+let history = null;           // last turns, loaded from the memory database (survives restarts)
 
 async function ask(text, onState = () => {}) {
   const key = getSecret("anthropic");
@@ -103,13 +122,17 @@ async function ask(text, onState = () => {}) {
 
   mac.resume();
   const client = new Anthropic({ apiKey: key });
+  if (!history) { try { history = memory.lastTurns(HISTORY_TURNS * 2).map(t => ({ role: t.role, content: t.text })); while (history.length && history[0].role !== "user") history.shift(); } catch { history = []; } }
+  let ctx = ""; try { ctx = memory.contextFor(text); } catch { /* memory unavailable: carry on */ }
+  const maxSteps = getSettings().mode === "autonomous" ? 20 : MAX_STEPS;
   const messages = [...history, { role: "user", content: text }];
   let reply = "", b = b0;
   try {
-    for (let step = 0; step < MAX_STEPS; step++) {
+    for (let step = 0; step < maxSteps; step++) {
       if (budget().spent >= cap) { reply = "I've just reached the spending limit, so I'm stopping here."; break; }
+      if (mac.helpers.isStopped()) { reply = "Stopped, as you asked."; break; }
       const response = await client.messages.create({
-        model: MODEL, max_tokens: 2048, system: SYSTEM(), tools: TOOLS,
+        model: MODEL, max_tokens: 4096, system: SYSTEM(ctx), tools: TOOLS(),
         output_config: { effort: "low" },      // quick spoken replies
         messages,
       });
@@ -139,6 +162,7 @@ async function ask(text, onState = () => {}) {
   }
   if (!reply) reply = "Done.";
   history = [...history, { role: "user", content: text }, { role: "assistant", content: reply }].slice(-HISTORY_TURNS * 2);
+  try { memory.saveTurn("user", text); memory.saveTurn("assistant", reply); } catch { /* not fatal */ }
   return { reply, budget: b };
 }
 
@@ -207,4 +231,4 @@ async function transcribe(wav) {
   return ((await r.json()).text || "").trim();
 }
 
-module.exports = { mac, ask, speech, transcribe, budget, MODEL, PRICE, runTool, TOOLS, elevenVoices, pickVoice, EL_MODELS };
+module.exports = { mac, memory, comms, lms, erp: require("./erp"), MODES, onModeChange: f => (onModeChange = f), ask, speech, transcribe, budget, MODEL, PRICE, runTool, TOOLS, elevenVoices, pickVoice, EL_MODELS };
