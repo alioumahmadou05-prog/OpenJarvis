@@ -174,3 +174,26 @@ Status: Phase 1 and 3 done, Phase 4 started (Nov 30, 2026). Each phase ends with
 - **On command:** short spoken orders in English or French ("Nour jump", "Nour walk left", "go to the middle", "Nour saute"…) run instantly without calling Claude. Longer requests go to Claude, which has the `animate` and `move_on_screen` tools. Orders he can't do yet (sit, turn around) get an honest answer.
 - **Engine bug fixed:** a negative time step at start or resume could ask for frame −1 and throw (it was already in earlier versions). It was caught by a new error log, `nour-errors.log`.
 - **Tests:** 21/21 command checks passed in the real app; seam, identity and on-screen jump checks all passed; three clean packaged starts.
+
+## 11. v1.0.0: hands-free upgrade
+
+- **Wake word fixes:**
+  - the microphone retries in the background if it wasn't available at launch (before, it only started after a click);
+  - "Nour <order>" in one breath runs the order, even a one-word order;
+  - wake phrases can be up to 7 s long (was 3 s);
+  - sound-alikes of the name ("or", "Lord", "uh"…) are accepted when followed by one of his short orders;
+  - the same order twice plays twice.
+- **Hands-free follow-up:** after an answer he keeps listening for 6 s without the wake word (setting).
+- **Dexter-style work animations:** every tool step is acted out (laptop typing, carrying files, thinking, dancing to music) and shown on a live checklist card; multi-step tasks end with a celebration.
+- **Study pack:** Haiku finds the assignment (email, LMS or files); Claude Sonnet 5.5 (`claude-sonnet-5-5`, effort medium) writes a structured guide: what it asks, checklist, key concepts, worked solutions for calculations or an outline for essays, mistakes to avoid, real sources, self-check. Saved as a PDF (tables and checklists supported); about $0.03 per pack in the test. "Humanizing" text to get past AI detectors is refused, with this offered instead.
+- **Routines** (SQLite): good morning / study time / good night built in, plus custom ones ("save a routine called…").
+- **Selected text:** "explain / translate / summarize this".
+- **Visible browsing:** search, open the best page, summarize it.
+- **Proactive LMS deadline nudge:** less than 24 h left, once a day, respects quiet hours, no Claude cost.
+- **Tests:**
+  - all 127 earlier tests still pass;
+  - the assignment → PDF flow ran end to end against a fake Claude, with a real PDF;
+  - the microphone starts by itself (fake mic);
+  - spoken "or jump" / "Uh, jump" now trigger the jump (espeak recordings);
+  - routines checked.
+- **Known limit:** the offline speech model sometimes mishears a quick "Nour" (espeak "Noor, dance" → "No, I'm sorry"). Tip: "Hey Nour" with a pause, or ⌥Space.

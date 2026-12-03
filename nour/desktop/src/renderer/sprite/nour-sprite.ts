@@ -159,6 +159,13 @@ export class NourSprite extends HTMLElement {
     if (prev !== name) this.dispatchEvent(new CustomEvent("statechange", { detail: { state: name, from: prev } }));
   }
 
+  /** Play a state again even if it is already playing ("Nour jump!" twice in a row): a one-shot repeats once it ends. */
+  again(name: string) {
+    if (this.atlas && this.target === name && this.atlas.states[name]?.oneShot) { this.repeatOnce = true; this.idleSince = performance.now(); }   // playing or about to play
+    else this.request(name);
+  }
+  private repeatOnce = false;
+
   /** Any activity resets the sleep timer and wakes Nour up. */
   wake() { this.idleSince = performance.now(); if (this.target === "sleeping") this.request("idle"); }
 
@@ -298,7 +305,7 @@ export class NourSprite extends HTMLElement {
     }
     // loop / one-shot clip
     if (st.oneShot) {
-      if (f >= c.frames - 1) { const next = wantOther ? this.target : st.next || "idle"; const done = this.shown; this.target = next; this.enter(next, false, true); this.dispatchEvent(new CustomEvent("done", { detail: { state: done } })); }
+      if (f >= c.frames - 1) { const next = this.repeatOnce && !wantOther ? this.shown : wantOther ? this.target : st.next || "idle"; this.repeatOnce = false; const done = this.shown; this.target = next; this.enter(next, false, true); this.dispatchEvent(new CustomEvent("done", { detail: { state: done } })); }
       return;
     }
     if (!wantOther) return;

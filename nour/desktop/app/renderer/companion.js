@@ -17,14 +17,18 @@ const log = m => window.nour.log(m);
 // ------------------------------------------------------------------ microphone + voice activity detection
 const RATE = 16000, BLOCK = 320;                       // 20 ms blocks at 16 kHz
 let mode = "wake";                                     // wake | command | busy | off
-let actx = null, stream = null, workletReady = false;
+let actx = null, stream = null, workletReady = false, micWarned = false;
 let noise = 0.008, speaking = false, quiet = 0, seg = [], pre = [], segStart = 0, commandDeadline = 0;
 
 async function startMic() {
   if (stream) return;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-  } catch (e) { say("I can't use the microphone. Allow it in System Settings → Privacy → Microphone."); log("mic error " + e.message); return; }
+  } catch (e) {                                          // say it once; the background retry stays silent
+    if (!micWarned) { micWarned = true; say("I can't use the microphone yet. Allow it in System Settings → Privacy → Microphone (or press ⌥Space).", 6000); log("mic error " + e.message); }
+    return;
+  }
+  micWarned = false;
   actx = new AudioContext({ sampleRate: RATE });
   const code = `class Tap extends AudioWorkletProcessor { constructor(){super();this.b=new Float32Array(${BLOCK});this.n=0}
     process(i){const c=i[0][0]; if(c){for(let k=0;k<c.length;k++){this.b[this.n++]=c[k]; if(this.n===${BLOCK}){this.port.postMessage(this.b.slice(0));this.n=0}}} return true}}
@@ -34,6 +38,11 @@ async function startMic() {
   tap.port.onmessage = e => onBlock(e.data);
   src.connect(tap); workletReady = true;
 }
+// If the microphone wasn't available at launch (macOS still asking for permission, no device yet), keep trying in the
+// background: Nour must answer to his name without being clicked first.
+let micRetry = 0;
+setInterval(async () => { if (settings.listening !== false && mode !== "off" && !stream) { micRetry++; await startMic(); if (stream) { log(`microphone started (attempt ${micRetry})`); if (mode !== "busy") mode = "wake"; } } }, 4000);
+navigator.mediaDevices?.addEventListener?.("devicechange", () => { if (!stream && settings.listening !== false) startMic(); });
 function stopMic() { stream?.getTracks().forEach(t => t.stop()); stream = null; actx?.close(); actx = null; workletReady = false; }
 
 function onBlock(b) {
@@ -44,11 +53,11 @@ function onBlock(b) {
     noise = noise * 0.97 + Math.min(rms, 0.05) * 0.03;
     pre.push(b); if (pre.length > 12) pre.shift();       // 240 ms pre-roll
     if (loud) { speaking = true; quiet = 0; seg = [...pre]; pre = []; segStart = performance.now(); }
-    else if (mode === "command" && performance.now() > commandDeadline) { mode = "wake"; setState("idle"); say("Okay, call me when you need me.", 2500); }
+    else if (mode === "command" && performance.now() > commandDeadline) { mode = "wake"; if (!followUp) { setState("idle"); say("Okay, call me when you need me.", 2500); } followUp = false; }
     return;
   }
   seg.push(b); quiet = loud ? 0 : quiet + 1;
-  const maxBlocks = mode === "wake" ? 150 : 750;        // 3 s for the wake phrase, 15 s for a request
+  const maxBlocks = mode === "wake" ? 350 : 750;        // 7 s for "Nour, <request>" in one breath, 15 s for a request
   const endQuiet = mode === "wake" ? 22 : 45;            // 0.45 s / 0.9 s of silence ends the phrase
   if (quiet >= endQuiet || seg.length >= maxBlocks) {
     speaking = false;
@@ -81,7 +90,7 @@ export function wakeMatch(text) {
   return m ? { rest: t.slice(m[0].length).trim() } : null;
 }
 
-let processing = false;
+let processing = false, followUp = false;
 async function handleSpeech(samples) {
   if (processing) return;
   processing = true;
@@ -90,9 +99,9 @@ async function handleSpeech(samples) {
       const text = await local(samples);
       log("heard (wake mode): " + text);
       const m = wakeMatch(text);
-      if (!m) return;
-      const rest = m.rest;
-      if (rest.split(/\s+/).filter(Boolean).length >= 2) return await converse(rest);    // "Nour, open WhatsApp" in one breath
+      if (!m) { const l = LOOSE_NAME.exec(String(text).trim()); if (l && parseLocal(l[1])) await localCommand(l[1]); return; }
+      const rest = m.rest.replace(/^[\s,.!?-]+/, "");
+      if (rest.length >= 2) return await converse(rest);                                // "Nour jump", "Nour, open WhatsApp" in one breath
       return wakeUp();
     }
     if (mode === "command") {
@@ -196,7 +205,8 @@ const ACTIONS = ["jumping", "dancing", "waving", "laughing", "smiling", "blinkin
 let holdT = 0;
 function perform(state) {
   if (!ACTIONS.includes(state)) return false;
-  stopTravel(); nour.wake(); clearTimeout(holdT); setState(state);
+  stopTravel(); nour.wake(); clearTimeout(holdT);
+  nour.again(state);                                                          // asked twice: does it twice
   if (HOLD[state]) holdT = setTimeout(() => { if (nour.state === state) setState("idle"); }, HOLD[state]);
   return true;
 }
@@ -222,31 +232,46 @@ const MOVE_WORDS = [
   [/^(come (back|here)|go (back )?home|go back|back to your (place|spot)|reviens|viens ici|retourne( à ta place)?)$/, "home", "Coming back."],
 ];
 const CANT = /^(sit( down)?|assieds(-| )toi|turn( around)?|tourne(-| )toi|stand up|l[eè]ve(-| )toi|fly|vole|swim|nage|backflip|do a flip)$/;
-/** a short spoken order → handled here; returns true if it was one */
-async function localCommand(text) {
+/** what a short spoken order means, without doing it: {move} | {act} | {cant} | null */
+function parseLocal(text) {
   let t = String(text || "").toLowerCase().replace(/[!?.,;:"“”]/g, " ").replace(/\s+/g, " ").trim();
   for (let k = 0; k < 3; k++) t = t.replace(/^(hey |ok |okay |hé |eh )?(nour|noor|nur)\b ?/, "").replace(/^(please|can you|could you|would you|will you|peux(-| )tu|tu peux|stp|s'il te pla[iî]t) /, "").trim();
   t = t.replace(/ (please|now|for me|stp|s'il te pla[iî]t|maintenant)$/, "").trim();
-  if (!t || t.split(" ").length > 6) return false;
-  for (const [re, where, line] of MOVE_WORDS) if (re.test(t)) { mode = "wake"; say(line, 2000); await MOVE_TO[where](); return true; }
-  for (const [re, state] of ACT_WORDS) if (re.test(t)) { mode = "wake"; perform(state); return true; }
-  if (CANT.test(t)) { mode = "busy"; await speak("I can't do that one yet: I need a side drawing of me first. Want me to jump instead?"); mode = "wake"; setState("confused"); return true; }
-  return false;
+  if (!t || t.split(" ").length > 6) return null;
+  for (const [re, where, line] of MOVE_WORDS) if (re.test(t)) return { move: where, line };
+  for (const [re, state] of ACT_WORDS) if (re.test(t)) return { act: state };
+  if (CANT.test(t)) return { cant: true };
+  return null;
 }
+/** a short spoken order → handled here; returns true if it was one */
+async function localCommand(text) {
+  const c = parseLocal(text); if (!c) return false;
+  if (c.move) { mode = "wake"; say(c.line, 2000); await MOVE_TO[c.move](); return true; }
+  if (c.act) { mode = "wake"; perform(c.act); return true; }
+  mode = "busy"; await speak("I can't do that one yet: I need a side drawing of me first. Want me to jump instead?"); mode = "wake"; setState("confused"); return true;
+}
+// The speech model often hears a quick "Nour" as "or", "Lord", "nor", "no", "uh"… When what follows is one of his
+// short orders ("…jump", "…dance", "…walk left"), that's clearly for Nour: accept it.
+const LOOSE_NAME = /^\W*(?:hey |ok |okay )?(?:or|lord|nor|noah|no|now|new|nu|uh|oh|nora|norah)[\s,.!?-]+(.+)$/i;
 
 
 async function converse(text) {
+  followUp = false;
   if (await localCommand(text)) return;
+  taskSteps = [];
   mode = "busy"; stopTravel(); nour.wake(); setState("thinking"); say("“" + text + "”", 6000);
   if (/^\W*(stop|stop it|be quiet|shut up|tais-toi|arr[eê]te)\W*$/i.test(text)) { stopSpeaking(); stopTravel(); window.nour.stopTasks(); mode = "wake"; setState("idle"); return; }
   if (/^\W*(go to sleep|sleep|dors|va dormir)\W*$/i.test(text)) { setState("sleeping"); mode = "wake"; return; }
   const res = await window.nour.ask(text);
   if (res.error) setState("error");
   await speak(res.reply);
-  if (!res.error && /\b(opened|done|set to|c'est fait|ouvert)\b/i.test(res.reply)) { setState("success"); }
+  const steps = taskSteps.length; endTask(res);
+  if (!res.error && (steps >= 2 || /\b(opened|done|set to|c'est fait|ouvert|created|sent|saved)\b/i.test(res.reply))) setState(steps >= 2 ? "celebrating" : "success");
   mode = "wake";
-  setTimeout(() => { if (nour.state !== "sleeping" && !/^(success|error)$/.test(nour.state)) setState("idle"); }, 300);
+  setTimeout(() => { if (nour.state !== "sleeping" && !/^(success|error|celebrating)$/.test(nour.state)) setState("idle"); }, 300);
   backHomeAfterApp();
+  // hands-free follow-up: keep listening for a few seconds without the wake word ("…and also remind me at 7")
+  if (settings.followUp !== false && stream && !res.error) { mode = "command"; followUp = true; commandDeadline = performance.now() + 6000; }
 }
 
 // ------------------------------------------------------------------ speaking (realistic voice if available, free voice otherwise)
@@ -298,8 +323,41 @@ window.addEventListener("mouseup", () => {
 });
 
 // ------------------------------------------------------------------ menu-bar commands, life
+// ------------------------------------------------------------------ live task card + animations while Nour works (Dexter-style)
+// The brain reports every tool step; Nour acts it out (typing on his laptop, carrying files, thinking, dancing to music)
+// and the bubble shows a short checklist of what he's doing.
+const TOOL_LOOK = [
+  [/^(email_|imessage_|whatsapp_|chat_app|contacts|web_page|web_download|youtube|create_document|study_pack|erp_|lms_(deadlines|courses|course_files)|type_text|press_keys|click_|clipboard|notifications|daily_briefing|routine)/, "working"],
+  [/^(move_file|copy_file|organize_folder|move_to_trash|lms_download|email_save|create_folder|find_duplicates)/, "carrying"],
+  [/^(read_document|read_window|recall|find_files|email_read|list_|event_find|calendar_conflicts|weather|describe_screen|get_selected)/, "thinking"],
+  [/^(spotify|apple_music)/, "dancing"],
+  [/^(create_reminder|create_event|create_recurring|change_reminder|event_|set_timer|task_|remember)/, "working"],
+  [/^call$/, "waiting"],
+];
+const TOOL_LABEL = [[/^email_send|^imessage_send|^whatsapp_send|^chat_app_send/, "✉️ Sending"], [/^email_|^imessage_|^whatsapp_|^chat_app/, "📬 Messages"], [/^web_|^youtube|^open_website/, "🌐 Browsing"],
+  [/^study_pack|^create_document/, "📄 Writing"], [/^read_document|^find_files/, "📚 Reading"], [/^lms_/, "🎓 LMS"], [/^erp_/, "📦 OpenERP"], [/^create_reminder|^create_event|^create_recurring|^event_|^list_/, "🗓 Calendar"],
+  [/^move_|^copy_|^organize|^create_folder|^find_dup/, "🗂 Files"], [/^spotify|^apple_music/, "🎵 Music"], [/^open_app|^quit_app|^switch_to_app/, "🖥 Apps"], [/^remember|^recall|^task_/, "🧠 Memory"],
+  [/^call$/, "📞 Calling"], [/^daily_briefing/, "☀️ Briefing"], [/^routine/, "⚡ Routine"]];
+let taskSteps = [], taskT = 0;
+const labelOf = t => (TOOL_LABEL.find(([re]) => re.test(t)) || [0, "⚙️ " + t.replace(/_/g, " ")])[1];
+function showTask() { if (!taskSteps.length) return; say(taskSteps.slice(-3).map(x => `${x.done ? (x.ok ? "✓" : "✗") : "…"} ${x.label}`).join("   "), 15000); }
+function onToolEvent(e) {
+  if (!e.done) {
+    const last = taskSteps.at(-1);
+    if (!last || last.label !== labelOf(e.tool) || last.done) taskSteps.push({ label: labelOf(e.tool), done: false });
+    const look = (TOOL_LOOK.find(([re]) => re.test(e.tool)) || [0, null])[1];
+    if (look && !/^(open_app|animate|move_on_screen)$/.test(e.tool)) { clearTimeout(holdT); setState(look); }
+  } else { const last = taskSteps.at(-1); if (last) { last.done = true; last.ok = e.ok !== false; } }
+  showTask();
+}
+function endTask() { clearTimeout(taskT); if (taskSteps.length >= 2) showTask(); taskT = setTimeout(() => (taskSteps = []), 500); }
 let holdReaction = 0;          // a reaction (success after opening an app) isn't cut off by the brain's next "thinking"
-window.nour.onState(s => { if (performance.now() < holdReaction && /^(thinking|working)$/.test(s)) return; setState(s); });
+window.nour.onState(s => {
+  if (s && typeof s === "object") return onToolEvent(s);
+  if (performance.now() < holdReaction && /^(thinking|working)$/.test(s)) return;
+  if (s === "working" && taskSteps.length) return;          // the tool's own animation is already playing
+  setState(s);
+});
 window.nour.onTimer(async what => { nour.wake(); setState("surprised"); say("⏰ " + what, 8000); if (mode !== "busy") { const m = mode; mode = "busy"; await speak(`Time's up: ${what}.`); mode = m; } });
 window.nour.onSecretary(async text => { if (mode === "busy") return; nour.wake(); setState("waving"); say("📬 " + text, 9000); if (mode === "wake") { mode = "busy"; await speak(text); mode = "wake"; } });
 window.nour.onLayout(l => { document.documentElement.style.setProperty("--mw", l.mw + "px"); });
@@ -348,4 +406,4 @@ asrCall({ type: "load" }).then(() => log("speech model ready")).catch(e => log("
 nour.state = "landing";                                   // drops onto the desktop, then says hello
 setTimeout(() => { if (nour.state === "idle" || nour.state === "landing") nour.state = "greeting"; }, 1250);
 say(settings.hasClaude ? "Hey! Say “Nour” when you need me." : "Hi! Add your Claude key in Settings (menu bar) so I can think.", 5000);
-window.__nourTest = { localCommand, perform, walkTo, goHome, get travel() { return travel; }, handleSpeech: s => handleSpeech(s), converse, wakeMatch, get mode() { return mode; }, set mode(m) { mode = m; } };   // diagnostics
+window.__nourTest = { parseLocal, asr: (s, l) => local(s, l), localCommand, perform, walkTo, goHome, get travel() { return travel; }, handleSpeech: s => handleSpeech(s), converse, wakeMatch, get mode() { return mode; }, set mode(m) { mode = m; } };   // diagnostics

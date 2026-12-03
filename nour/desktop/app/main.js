@@ -156,7 +156,7 @@ ipcMain.handle("settings:save", (_e, data) => {
   const patch = {};
   if (typeof data.erpPassword === "string" && data.erpPassword) secrets.setSecret("erp", data.erpPassword);
   for (const k of ["userName", "openaiVoice", "listening", "budgetCap", "elevenVoice", "elevenVoiceName", "elevenModel", "sizeMode", "wander",
-    "countryCode", "city", "erpUrl", "erpDb", "erpUser", "mode", "briefingEnabled", "briefingTime", "quietStart", "quietEnd", "walkToApps"]) if (data[k] !== undefined) patch[k] = data[k];
+    "countryCode", "city", "erpUrl", "erpDb", "erpUser", "mode", "briefingEnabled", "briefingTime", "quietStart", "quietEnd", "walkToApps", "followUp"]) if (data[k] !== undefined) patch[k] = data[k];
   if (patch.budgetCap !== undefined) patch.budgetCap = Math.max(0.5, Math.min(100, Number(patch.budgetCap) || 5));
   secrets.setSettings(patch);
   if (typeof data.openAtLogin === "boolean") app.setLoginItemSettings({ openAtLogin: data.openAtLogin, openAsHidden: true });
@@ -249,6 +249,20 @@ async function secretaryCheck() {
   } catch { /* calendar unavailable */ }
   if (notes.length) companion.webContents.send("companion:secretary", notes.join(" · "));
 }
+// proactive: an LMS deadline within 24 h is mentioned once a day (no Claude cost), with an offer to make a study pack
+async function deadlineNudge() {
+  if (!companion || quietNow() || !brain.lms.connected()) return;
+  try {
+    const today = new Date().toDateString(), told = secrets.getSettings().nudged || {};
+    for (const d of await brain.lms.soon(24)) {
+      const key = `${d.id}|${today}`; if (told[key]) continue;
+      const hrs = Math.max(1, Math.round((d.at - Date.now()) / 3600e3));
+      companion.webContents.send("companion:secretary", `Heads up: "${d.name}"${d.course ? ` (${d.course})` : ""} is due in about ${hrs} hour${hrs > 1 ? "s" : ""}. Say "Nour, make me a study pack for it" if you want help.`);
+      secrets.setSettings({ nudged: { ...Object.fromEntries(Object.entries(told).filter(([k]) => k.endsWith(today))), [key]: 1 } });
+      break;                                                         // one at a time
+    }
+  } catch { /* LMS offline: try later */ }
+}
 function startSchedulers() {
   setInterval(() => {
     const s = secrets.getSettings(), t = hm(s.briefingTime), d = new Date(), today = d.toDateString();
@@ -257,6 +271,7 @@ function startSchedulers() {
     }
   }, 30e3);
   setInterval(secretaryCheck, 10 * 60e3); setTimeout(secretaryCheck, 20e3);
+  setInterval(deadlineNudge, 60 * 60e3); setTimeout(deadlineNudge, 60e3);
 }
 
 app.whenReady().then(async () => {

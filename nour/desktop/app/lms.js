@@ -101,6 +101,12 @@ async function download({ course, file }) {
     return `Downloaded ${ok} file(s)${skipped ? `, ${skipped} already there` : ""} to ~/Documents/LMS/${safeName(c.shortname)} (verified on disk).`;
   } catch (e) { return e.message; }
 }
+/** deadlines in the next N hours, as data (for the proactive nudge) */
+async function soon(hours = 24) {
+  const now = Math.floor(Date.now() / 1000);
+  const j = await call("core_calendar_get_action_events_by_timesort", { timesortfrom: now, timesortto: now + hours * 3600, limitnum: 20 });
+  return (j.events || []).map(e => ({ id: e.id || e.name, name: e.name, course: e.course?.fullname || "", at: e.timesort * 1000 }));
+}
 const connected = () => !!(secrets.hasSecret("lms") && base());
 
 mac.extend([
@@ -109,4 +115,4 @@ mac.extend([
   ["lms_course_files", "List the files (lecture notes, slides…) of an LMS course.", obj({ course: S("Course name or short code") }, ["course"]), files],
   ["lms_download", "Download an LMS course's files (or the ones matching a name) to ~/Documents/LMS.", obj({ course: S("Course name or code"), file: S("Optional part of a file name") }, ["course"]), download],
 ]);
-module.exports = { connect, deadlines, connected, call };
+module.exports = { connect, deadlines, connected, call, soon };

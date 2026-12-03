@@ -18,7 +18,16 @@ function open() {
     CREATE TRIGGER IF NOT EXISTS m_au AFTER UPDATE ON memories BEGIN INSERT INTO memories_fts(memories_fts, rowid, text) VALUES ('delete', old.id, old.text); INSERT INTO memories_fts(rowid, text) VALUES (new.id, new.text); END;
     CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', notes TEXT DEFAULT '', due TEXT, created TEXT NOT NULL, updated TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS conversation (id INTEGER PRIMARY KEY, role TEXT NOT NULL, text TEXT NOT NULL, at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS routines (name TEXT PRIMARY KEY, steps TEXT NOT NULL, updated TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
   `);
+  if (!db.prepare("SELECT v FROM meta WHERE k = 'routines_seeded'").get()) {     // a few ready-made routines for a lazy morning
+    const ins = db.prepare("INSERT OR IGNORE INTO routines(name, steps, updated) VALUES (?, ?, ?)");
+    ins.run("good morning", "1. daily_briefing and tell me the most important things. 2. weather for my city. 3. If an LMS deadline is within 3 days, offer a study pack.", new Date().toISOString());
+    ins.run("study time", "1. Open Notes. 2. Search Spotify for lo-fi study beats. 3. Set a 50 minute timer called Study session. 4. Say one short motivating line.", new Date().toISOString());
+    ins.run("good night", "1. List tomorrow's events and reminders. 2. Set the volume to 20%. 3. Say good night.", new Date().toISOString());
+    db.prepare("INSERT INTO meta(k, v) VALUES ('routines_seeded', '1')").run();
+  }
   return db;
 }
 const now = () => new Date().toISOString();
@@ -86,6 +95,15 @@ function saveTurn(role, text) { open().prepare("INSERT INTO conversation(role, t
   open().exec("DELETE FROM conversation WHERE id NOT IN (SELECT id FROM conversation ORDER BY id DESC LIMIT 200)"); }
 function lastTurns(n = 16) { return open().prepare("SELECT role, text FROM conversation ORDER BY id DESC LIMIT ?").all(n).reverse(); }
 
+// ---------------------------------------------------------------- routines: one phrase → several steps ("study time")
+const routineSave = ({ name, steps }) => { const n = String(name || "").trim().toLowerCase().slice(0, 60), st = String(steps || "").trim().slice(0, 2000);
+  if (!n || !st) return "A routine needs a name and steps."; open().prepare("INSERT INTO routines(name, steps, updated) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET steps = excluded.steps, updated = excluded.updated").run(n, st, now());
+  return `Routine "${n}" saved. Say "Nour, ${n}" to run it.`; };
+const routines = () => open().prepare("SELECT name, steps FROM routines ORDER BY name").all();
+const routineRun = ({ name }) => { const r = open().prepare("SELECT * FROM routines WHERE name = ?").get(String(name || "").trim().toLowerCase());
+  return r ? `Routine "${r.name}". Do these steps now, in order, with your tools, then give one short summary:\n${r.steps}` : `No routine called "${name}". Routines: ${routines().map(x => x.name).join(", ")}.`; };
+const routineDelete = ({ name }) => { const r = open().prepare("DELETE FROM routines WHERE name = ?").run(String(name || "").trim().toLowerCase()); return r.changes ? `Routine "${name}" deleted.` : `No routine called "${name}".`; };
+
 /** Context given to Claude on every request: preferences, relevant memories, open tasks (kept short). */
 function contextFor(userText) {
   const prefs = open().prepare("SELECT id, text FROM memories WHERE kind = 'preference' ORDER BY updated DESC LIMIT 8").all();
@@ -95,6 +113,7 @@ function contextFor(userText) {
   if (prefs.length) parts.push("User preferences:\n" + prefs.map(p => `- #${p.id} ${p.text}`).join("\n"));
   if (rel.length) parts.push("Possibly relevant memories:\n" + rel.map(r => `- #${r.id} [${r.kind}] ${r.text}`).join("\n"));
   if (open_.length) parts.push("Open tasks:\n" + open_.map(t => `- #${t.id} ${t.title}${t.due ? ` (due ${t.due})` : ""} [${t.status}]`).join("\n"));
+  const rs = routines(); if (rs.length) parts.push("Routines (say the name to run): " + rs.map(r => r.name).join(", "));
   return parts.join("\n\n");
 }
 
@@ -108,7 +127,10 @@ const TOOLS = [
   ["task_add", "Track an ongoing or unfinished task (assignment, project step, errand).", obj({ title: S("Task"), due: S("Optional due date YYYY-MM-DD"), notes: S("Optional notes") }, ["title"]), taskAdd],
   ["task_update", "Update a tracked task: status open, in_progress, done or cancelled; or its notes (progress so far).", obj({ id: { type: "integer" }, status: { type: "string", enum: ["open", "in_progress", "done", "cancelled"] }, notes: S("Progress notes") }, ["id"]), taskUpdate],
   ["task_list", "List tracked tasks (open ones by default).", obj({ all: { type: "boolean" } }), taskList],
+  ["routine_save", "Save a routine: a name the user can say + the steps to do (in plain words), e.g. 'study time': open Notes, play lo-fi, 50 min timer.", obj({ name: S("Name to say"), steps: S("Steps, in order") }, ["name", "steps"]), routineSave],
+  ["run_routine", "Run one of the user's routines by name (returns the steps to do now).", obj({ name: S("Routine name") }, ["name"]), routineRun],
+  ["routine_delete", "Delete a routine.", obj({ name: S("Routine name") }, ["name"]), routineDelete],
 ];
 require("./mac").extend(TOOLS);
 
-module.exports = { remember, recall, list, forget, correct, forgetAll, taskAdd, taskUpdate, tasks, taskList, saveTurn, lastTurns, contextFor, SENSITIVE };
+module.exports = { routines, routineSave, routineRun, remember, recall, list, forget, correct, forgetAll, taskAdd, taskUpdate, tasks, taskList, saveTurn, lastTurns, contextFor, SENSITIVE };

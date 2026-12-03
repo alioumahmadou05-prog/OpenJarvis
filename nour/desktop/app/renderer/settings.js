@@ -32,6 +32,7 @@ async function load() {
   loadMemory();
   $("wander").checked = s.wander !== false;
   $("listen").checked = s.listening !== false;
+  $("followUp").checked = s.followUp !== false;
 }
 async function loadVoices(s) {
   const sel = $("elVoice"); sel.innerHTML = '<option value="">Loading your voices…</option>';
@@ -50,7 +51,7 @@ $("save").onclick = async () => {
     await window.nour.saveSettings({ claudeKey, openaiKey, elevenKey, elevenModel: $("elModel").value,
       ...(sel.value ? { elevenVoice: sel.value, elevenVoiceName: opt.textContent.split(" · ")[0] } : {}), budgetCap: +$("cap").value, openaiVoice: $("voice").value, userName: $("name").value.trim(),
       openAtLogin: $("login").checked, mode: $("mode").value, briefingEnabled: $("briefingEnabled").checked, briefingTime: hhmm($("briefingTime").value),
-      city: $("city").value.trim(), quietStart: hhmm($("quietStart").value), quietEnd: hhmm($("quietEnd").value), countryCode: $("countryCode").value.replace(/\D/g, ""), sizeMode: $("size").value, wander: $("wander").checked, listening: $("listen").checked });
+      city: $("city").value.trim(), quietStart: hhmm($("quietStart").value), quietEnd: hhmm($("quietEnd").value), countryCode: $("countryCode").value.replace(/\D/g, ""), sizeMode: $("size").value, wander: $("wander").checked, followUp: $("followUp").checked, listening: $("listen").checked });
   } catch (e) { $("msg").textContent = "Could not save: " + String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""); return; }
   $("claude").value = ""; $("openai").value = ""; $("eleven").value = "";
   $("msg").textContent = "Saved ✓"; load();
