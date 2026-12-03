@@ -197,3 +197,20 @@ Status: Phase 1 and 3 done, Phase 4 started (Nov 30, 2026). Each phase ends with
   - spoken "or jump" / "Uh, jump" now trigger the jump (espeak recordings);
   - routines checked.
 - **Known limit:** the offline speech model sometimes mishears a quick "Nour" (espeak "Noor, dance" → "No, I'm sorry"). Tip: "Hey Nour" with a pause, or ⌥Space.
+
+## 12. v1.1.0: a wake word that hears "Nur"
+
+The user pronounces the name "Nur" (short "ur"). Measured: the offline Whisper model never transcribes it as the name ("No.", "Uh", "Oh", "and"; "Nur, open Safari" → "Open Safari"), so matching on the transcribed text could not work.
+
+**Fix: `renderer/name-spotter.js`, a keyword spotter built from scratch.**
+- **Sound fingerprints:** MFCC features (26 mel bands, 12 coefficients), a noise floor, and mean normalisation over one name-length of voiced audio.
+- **Matching:** subsequence DTW against 5 recordings of the user saying the name, with a threshold calibrated from their own repetitions and two templates required to agree.
+- **Teaching:** asked once on first run (also in the menu bar and Settings), then stored in the settings.
+- **After a match:** the rest of the phrase is transcribed by Whisper and handled like any request.
+
+**Measured (espeak voice):**
+- stand-alone: 10/10 name calls recognised (clean and noisy, including "Nur, open Safari" and "Nur, jump" in one breath);
+- stand-alone: 0/22 other phrases wrongly woke him ("No", "Now", "Near", "Nurse", "Her", sentences…);
+- in the app: teaching flow plus 8/8 checks.
+
+**Diagnostics:** menu bar → "What did Nour hear?" lists the latest transcripts and name-match scores.

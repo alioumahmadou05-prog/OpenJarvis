@@ -2,6 +2,7 @@
 // speaking with lip-sync, click-through on transparent pixels, drag to move.
 import "./lib/nour-sprite.js";
 import { NourVoice } from "./lib/nour-voice.js";
+import { buildModel, detect } from "./name-spotter.js";
 
 const nour = document.getElementById("nour"), bubble = document.getElementById("bubble");
 const freeVoice = new NourVoice();
@@ -57,13 +58,13 @@ function onBlock(b) {
     return;
   }
   seg.push(b); quiet = loud ? 0 : quiet + 1;
-  const maxBlocks = mode === "wake" ? 350 : 750;        // 7 s for "Nour, <request>" in one breath, 15 s for a request
-  const endQuiet = mode === "wake" ? 22 : 45;            // 0.45 s / 0.9 s of silence ends the phrase
+  const maxBlocks = mode === "train" ? 150 : mode === "wake" ? 350 : 750;        // 7 s for "Nour, <request>" in one breath, 15 s for a request
+  const endQuiet = mode === "wake" || mode === "train" ? 22 : 45;            // 0.45 s / 0.9 s of silence ends the phrase
   if (quiet >= endQuiet || seg.length >= maxBlocks) {
     speaking = false;
     const done = seg; seg = [];
     const voiced = done.length - quiet;                  // blocks with speech (minus the trailing silence)
-    if (mode === "wake" && done.length >= maxBlocks) return;   // long talk (TV, conversation): not for Nour, don't spend CPU
+    if ((mode === "wake" || mode === "train") && done.length >= maxBlocks) return;   // long talk (TV, conversation): not for Nour, don't spend CPU
     if (voiced >= 12) handleSpeech(concat(done.slice(0, done.length - Math.floor(quiet * 0.7))));
   }
 }
@@ -91,13 +92,50 @@ export function wakeMatch(text) {
 }
 
 let processing = false, followUp = false;
+// ------------------------------------------------------------------ learning the user's own "Nour" (sound fingerprints)
+const TRAIN_N = 5; let trainSet = [], trainT = 0;
+function startTraining() {
+  if (!stream) { say("I need the microphone first: allow it in System Settings → Privacy → Microphone.", 6000); return; }
+  stopTravel(); mode = "train"; trainSet = []; nour.wake(); setState("listening");
+  say(`Teach me my name 🎙  Say “Nour” the way you call me, then pause. (1/${TRAIN_N})`, 20000);
+  clearTimeout(trainT); trainT = setTimeout(() => { if (mode === "train") { mode = "wake"; setState("idle"); say("No problem, we'll do it later (menu bar → Teach Nour my voice).", 5000); } }, 90000);
+}
+async function trainSample(samples) {
+  const sec = samples.length / 16000;
+  if (sec > 1.8) { say(`Just the name, nothing else 🙂 (${trainSet.length + 1}/${TRAIN_N})`, 20000); return; }
+  trainSet.push(samples); setState("smiling");
+  if (trainSet.length < TRAIN_N) { say(`Got it! Again… (${trainSet.length + 1}/${TRAIN_N})`, 20000); return; }
+  clearTimeout(trainT); mode = "wake";
+  const model = buildModel(trainSet);
+  if (!model) { say("Hmm, those didn't sound alike. Let's try again in a quiet moment (menu bar → Teach Nour my voice).", 7000); setState("confused"); return; }
+  settings.voiceName = model; await window.nour.saveSettings({ voiceName: model });
+  log(`voice model saved: ${model.templates.length} samples, threshold ${model.threshold} (typical ${model.typical})`);
+  setState("celebrating"); mode = "busy"; await speak("Perfect, I know your voice now. Just call me!"); mode = "wake";
+}
+const JUNK_LEAD = /^\W*(?:(?:and|uh|oh|ah|um|no|nor|or|lord|now|new|nur|nour|noor|hey|ok|okay)\b[\s,.!?-]*)+/i;
 async function handleSpeech(samples) {
   if (processing) return;
   processing = true;
   try {
+    if (mode === "train") return await trainSample(samples);
+    if (mode === "wake" && settings.voiceName?.templates) {
+      const d = detect(settings.voiceName, samples);
+      log(`name check: ${d.hit ? "MATCH" : "no"} (score ${d.cost} / limit ${d.threshold})`);
+      if (d.hit) {
+        const tail = samples.subarray(Math.min(samples.length, Math.round((d.endSec + 0.05) * 16000)));
+        let rms = 0; for (let i = 0; i < tail.length; i++) rms += tail[i] * tail[i]; rms = Math.sqrt(rms / Math.max(1, tail.length));
+        if (tail.length > 0.45 * 16000 && rms > 0.01) {                    // "Nour, open Safari" in one breath
+          const text = (await local(tail)).replace(JUNK_LEAD, "").trim();
+          log("heard after the name: " + text);
+          if (text.length >= 2) return await converse(text);
+        }
+        return wakeUp();
+      }
+    }
     if (mode === "wake") {
       const text = await local(samples);
       log("heard (wake mode): " + text);
+      window.nour.heard?.(text);
       const m = wakeMatch(text);
       if (!m) { const l = LOOSE_NAME.exec(String(text).trim()); if (l && parseLocal(l[1])) await localCommand(l[1]); return; }
       const rest = m.rest.replace(/^[\s,.!?-]+/, "");
@@ -368,6 +406,7 @@ window.nour.onCommand(async c => {
   if (c === "mic-off") { settings.listening = false; stopMic(); mode = "off"; say("Microphone off.", 2500); }
   if (c === "settings-changed") settings = await window.nour.settings();
   if (c === "home") goHome();
+  if (c === "train-name") startTraining();
   if (c === "briefing" && mode !== "busy") converse("Give me my daily briefing.");
   if (c === "stop") { window.nour.stopTasks(); stopSpeaking(); stopTravel(); if (mode !== "off") mode = "wake"; setState("idle"); say("Stopped.", 1500); }
   if (c === "test-voice") { settings = await window.nour.settings(); mode = "busy"; await speak("Hey, it's Nour. Ready when you are."); mode = "wake"; setState("idle"); }
@@ -405,5 +444,7 @@ if (settings.listening) { await startMic(); mode = "wake"; } else mode = "off";
 asrCall({ type: "load" }).then(() => log("speech model ready")).catch(e => log("speech model error " + e.message));
 nour.state = "landing";                                   // drops onto the desktop, then says hello
 setTimeout(() => { if (nour.state === "idle" || nour.state === "landing") nour.state = "greeting"; }, 1250);
+// first time: learn how the user says "Nour" (the offline speech model can't reliably hear such a short name)
+setTimeout(async () => { if (settings.listening !== false && !settings.voiceName && !settings.voicePromptShown && stream) { await window.nour.saveSettings({ voicePromptShown: true }); settings.voicePromptShown = true; startTraining(); } }, 9000);
 say(settings.hasClaude ? "Hey! Say “Nour” when you need me." : "Hi! Add your Claude key in Settings (menu bar) so I can think.", 5000);
 window.__nourTest = { parseLocal, asr: (s, l) => local(s, l), localCommand, perform, walkTo, goHome, get travel() { return travel; }, handleSpeech: s => handleSpeech(s), converse, wakeMatch, get mode() { return mode; }, set mode(m) { mode = m; } };   // diagnostics

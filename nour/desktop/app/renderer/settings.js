@@ -33,6 +33,7 @@ async function load() {
   $("wander").checked = s.wander !== false;
   $("listen").checked = s.listening !== false;
   $("followUp").checked = s.followUp !== false;
+  $("voiceState").textContent = s.voiceName?.templates ? "✓ Nour knows how you say his name" : "Say his name 5 times so he answers to you";
 }
 async function loadVoices(s) {
   const sel = $("elVoice"); sel.innerHTML = '<option value="">Loading your voices…</option>';
@@ -69,6 +70,7 @@ $("erpTest").onclick = async () => {
   const r = await window.nour.erpTest(); $("erpMsg").textContent = r.message; load();
 };
 $("memRefresh").onclick = loadMemory;
+$("trainName").onclick = () => window.nour.trainName();
 $("memForgetAll").onclick = async () => { await window.nour.memoryForgetAll(); loadMemory(); };
 document.addEventListener("click", e => { const a = e.target.closest("a[target=_blank]"); if (a) { /* opened in the browser by the main process */ } });
 load();

@@ -114,6 +114,9 @@ function refreshMenu() {
   tray.setToolTip("Nour");
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: visible ? "Hide Nour" : "Show Nour", click: () => (visible ? hideCompanion() : showCompanion()) },
+    { label: "Teach Nour my voice…", click: () => { showCompanion(); companion?.webContents.send("companion:command", "train-name"); } },
+    { label: "What did Nour hear?", click: () => require("electron").dialog.showMessageBox({ type: "info", title: "Nour", message: "What Nour heard recently",
+      detail: (heardLog.length ? heardLog.join("\n") : "Nothing yet. Say “Nour” and check again.") + `\n\nVoice model: ${secrets.getSettings().voiceName?.templates ? "learned ✓" : "not learned yet (Teach Nour my voice…)"}` }) },
     { label: "Talk to Nour   ⌥Space", click: () => { showCompanion(); companion?.webContents.send("companion:command", "listen"); } },
     { type: "separator" },
     { label: "Mode", submenu: Object.keys(brain.MODES).map(k => ({ label: k[0].toUpperCase() + k.slice(1), type: "radio", checked: (s.mode || "assistant") === k,
@@ -156,7 +159,7 @@ ipcMain.handle("settings:save", (_e, data) => {
   const patch = {};
   if (typeof data.erpPassword === "string" && data.erpPassword) secrets.setSecret("erp", data.erpPassword);
   for (const k of ["userName", "openaiVoice", "listening", "budgetCap", "elevenVoice", "elevenVoiceName", "elevenModel", "sizeMode", "wander",
-    "countryCode", "city", "erpUrl", "erpDb", "erpUser", "mode", "briefingEnabled", "briefingTime", "quietStart", "quietEnd", "walkToApps", "followUp"]) if (data[k] !== undefined) patch[k] = data[k];
+    "countryCode", "city", "erpUrl", "erpDb", "erpUser", "mode", "briefingEnabled", "briefingTime", "quietStart", "quietEnd", "walkToApps", "followUp", "voiceName", "voicePromptShown"]) if (data[k] !== undefined) patch[k] = data[k];
   if (patch.budgetCap !== undefined) patch.budgetCap = Math.max(0.5, Math.min(100, Number(patch.budgetCap) || 5));
   secrets.setSettings(patch);
   if (typeof data.openAtLogin === "boolean") app.setLoginItemSettings({ openAtLogin: data.openAtLogin, openAsHidden: true });
@@ -204,6 +207,11 @@ ipcMain.on("win:move", (_e, x, y) => {
 });
 ipcMain.on("log", (_e, m) => { console.log("[companion]", m); if (/^(page error|unhandled)/.test(String(m))) { try { fs.appendFileSync(path.join(app.getPath("userData"), "nour-errors.log"), `${new Date().toISOString()} ${String(m).slice(0, 2000)}\n`); } catch { /* ignore */ } } });
 ipcMain.on("brain:stop", () => mac.stop());
+// what Nour heard lately (menu bar → What did Nour hear?), to understand wake-word problems
+ipcMain.on("train-name", () => { showCompanion(); companion?.webContents.send("companion:command", "train-name"); });
+const heardLog = [];
+ipcMain.on("heard", (_e, t) => { heardLog.push(`${new Date().toLocaleTimeString()}  "${String(t).slice(0, 80)}"`); if (heardLog.length > 15) heardLog.shift(); });
+ipcMain.on("log", (_e, m) => { if (/^name check|^heard after|^voice model|^microphone/.test(String(m))) { heardLog.push(`${new Date().toLocaleTimeString()}  ${String(m).slice(0, 100)}`); if (heardLog.length > 15) heardLog.shift(); } });
 // opening an app: the monkey hops to its Dock icon and taps it; the launch waits for the tap (max 10 s)
 let walkSeq = 0;
 mac.setLaunchHooks(

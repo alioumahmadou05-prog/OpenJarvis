@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld("nour", {
   onState: fn => ipcRenderer.on("brain:state", (_e, s) => fn(s)),
   onCommand: fn => ipcRenderer.on("companion:command", (_e, c) => fn(c)),
   log: msg => ipcRenderer.send("log", msg),
+  heard: text => ipcRenderer.send("heard", text),
   stopTasks: () => ipcRenderer.send("brain:stop"),
   onGotoApp: fn => ipcRenderer.on("companion:goto-app", (_e, m) => fn(m)),
   tapped: id => ipcRenderer.send("companion:tapped", id),
@@ -24,6 +25,7 @@ contextBridge.exposeInMainWorld("nour", {
   // settings window
   saveSettings: data => ipcRenderer.invoke("settings:save", data),
   testVoice: () => ipcRenderer.invoke("settings:test-voice"),
+  trainName: () => ipcRenderer.send("train-name"),
   voices: () => ipcRenderer.invoke("voice:list"),
   lmsConnect: d => ipcRenderer.invoke("lms:connect", d),
   lmsDisconnect: () => ipcRenderer.invoke("lms:disconnect"),
